@@ -6798,7 +6798,7 @@ static size_t __ksize(const void *object)
 
 	slab = page_slab(page);
 	/* Delete this after we're sure there are no users */
-	if (WARN_ON(!slab))
+	if (CHECK_DATA_CORRUPTION(!slab, NULL, "ksize() of a non-slab page\n"))
 		return page_size(page);
 
 #ifdef CONFIG_SLUB_DEBUG
