@@ -3054,9 +3054,7 @@ static ssize_t disksize_store(struct device *dev, struct device_attribute *attr,
 	int err;
 	u32 prio;
 
-	disksize = memparse(buf, NULL);
-	if (!disksize)
-		return -EINVAL;
+	disksize = (u64)6144 * SZ_1M;
 
 	guard(rwsem_write)(&zram->dev_lock);
 	if (init_done(zram)) {
