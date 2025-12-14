@@ -87,10 +87,44 @@ int vfs_get_fsid(struct dentry *dentry, __kernel_fsid_t *fsid)
 }
 EXPORT_SYMBOL(vfs_get_fsid);
 
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf)
+{
+	return statfs_by_dentry(dentry, buf);
+}
+
+int calculate_f_flags_wrapper(struct vfsmount *mnt)
+{
+	return calculate_f_flags(mnt);
+}
+
+static int susfs_sus_kstat_statfs(struct dentry *dentry, struct kstatfs *buf)
+{
+	int error;
+
+	if (!dentry->d_sb->s_op->statfs)
+		return -ENOSYS;
+	error = security_sb_statfs(dentry);
+	if (error)
+		return error;
+	return susfs_sus_kstat_spoof_vfs_statfs(d_backing_inode(dentry), buf);
+}
+#endif
+
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
 	int error;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	bool is_fuse = false;
+
+	if (susfs_is_current_app_uid() &&
+	    susfs_is_inode_sus_kstat(d_backing_inode(path->dentry), &is_fuse)) {
+		error = susfs_sus_kstat_statfs(path->dentry, buf);
+		if (error != -ENOENT)
+			return error;
+	}
+#endif
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 	if (susfs_is_mnt_skipped(real_mount(path->mnt))) {
 		struct vfsmount *mnt = susfs_get_non_sus_vfsmnt(path->mnt);

@@ -18,6 +18,9 @@
 #include "fdinfo.h"
 #include "fsnotify.h"
 #include "../internal.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #if defined(CONFIG_PROC_FS)
 
@@ -84,8 +87,17 @@ static void inotify_fdinfo(struct seq_file *m, struct fsnotify_mark *mark)
 	inode_mark = container_of(mark, struct inotify_inode_mark, fsn_mark);
 	inode = igrab(fsnotify_conn_inode(mark->connector));
 	if (inode) {
+		u64 ino = inode->i_ino;
+		dev_t dev = inode->i_sb->s_dev;
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+		bool is_fuse = false;
+
+		if (susfs_is_current_app_uid() &&
+		    susfs_is_inode_sus_kstat(inode, &is_fuse))
+			susfs_sus_kstat_spoof_inotify_fdinfo(&ino, &dev);
+#endif
 		seq_printf(m, "inotify wd:%x ino:%llx sdev:%x mask:%x ignored_mask:0 ",
-			   inode_mark->wd, inode->i_ino, inode->i_sb->s_dev,
+			   inode_mark->wd, ino, dev,
 			   inotify_mark_user_mask(mark));
 		show_mark_fhandle(m, inode);
 		seq_putc(m, '\n');
