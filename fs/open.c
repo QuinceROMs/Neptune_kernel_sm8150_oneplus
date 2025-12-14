@@ -36,6 +36,9 @@
 
 #include "internal.h"
 #include <trace/hooks/syscall_check.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 int do_truncate(struct mnt_idmap *idmap, struct dentry *dentry,
 		loff_t length, unsigned int time_attrs, struct file *filp)
@@ -1486,6 +1489,23 @@ static bool libperfmgr_redirect(struct file **f, int dfd, struct filename *n,
 	return true;
 }
 
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+static struct file *susfs_open_redirect(struct file *f, int dfd,
+					const struct open_flags *op)
+{
+	struct filename *name =
+		susfs_open_redirect_spoof_do_sys_openat(file_inode(f));
+
+	if (IS_ERR_OR_NULL(name))
+		return f;
+
+	fput(f);
+	f = do_file_open(dfd, name, op);
+	putname(name);
+	return f;
+}
+#endif
+
 static int do_sys_openat2(int dfd, const char __user *filename,
 			  struct open_how *how)
 {
@@ -1499,6 +1519,10 @@ static int do_sys_openat2(int dfd, const char __user *filename,
 	f = do_file_open(dfd, name, &op);
 	if (IS_ERR(f))
 		libperfmgr_redirect(&f, dfd, name, &op, how);
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+	else if (SUSFS_IS_INODE_OPEN_REDIRECT_WITHOUT_UID_CHECK(file_inode(f)))
+		f = susfs_open_redirect(f, dfd, &op);
+#endif
 	return FD_ADD(how->flags, f);
 }
 

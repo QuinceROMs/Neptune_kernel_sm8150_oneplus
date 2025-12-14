@@ -601,6 +601,9 @@ static void susfs_spoof_vma_file(const struct inode *inode, dev_t *dev, u64 *ino
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 	susfs_show_map_vma_spoofer(inode, dev, ino);
 #endif
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+	susfs_open_redirect_spoof_show_map_vma(inode, dev, ino);
+#endif
 }
 #endif
 
@@ -643,6 +646,20 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 		if (size > 1) {
 			char *p;
 
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+			int len = susfs_open_redirect_get_name(d_inode(path->dentry),
+							       buf, size);
+
+			if (len >= 0) {
+				buf[len] = '\n';
+				seq_commit(m, len + 1);
+				return;
+			}
+			if (len != -ENOENT) {
+				seq_commit(m, -1);
+				return;
+			}
+#endif
 			p = d_path(path, buf, size);
 			if (!IS_ERR(p)) {
 				size_t len;
@@ -919,6 +936,18 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 				goto out;
 			}
 		}
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+		if (path) {
+			int len = susfs_open_redirect_get_name(d_inode(path->dentry),
+							       name_buf, name_buf_sz);
+
+			if (len != -ENOENT) {
+				name = name_buf;
+				name_sz = len < 0 ? name_buf_sz + 1 : len + 1;
+				goto have_name;
+			}
+		}
+#endif
 		if (path) {
 			name = d_path(path, name_buf, name_buf_sz);
 			if (IS_ERR(name)) {
@@ -930,6 +959,9 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 			name_sz = 1 + snprintf(name_buf, name_buf_sz, name_fmt ?: "%s", name);
 			name = name_buf;
 		}
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+have_name:
+#endif
 		if (name_sz > name_buf_sz) {
 			err = -ENAMETOOLONG;
 			goto out;

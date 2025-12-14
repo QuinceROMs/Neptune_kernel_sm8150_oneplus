@@ -6514,6 +6514,13 @@ int vfs_readlink(struct dentry *dentry, char __user *buffer, int buflen)
 	const char *link;
 	int res;
 
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+	if (SUSFS_IS_INODE_OPEN_REDIRECT(inode)) {
+		res = susfs_open_redirect_spoof_vfs_readlink(inode, buffer, buflen);
+		if (res != -ENOENT)
+			return res;
+	}
+#endif
 	if (inode->i_opflags & IOP_CACHED_LINK)
 		return readlink_copy(buffer, buflen, inode->i_link, inode->i_linklen);
 
