@@ -26,6 +26,9 @@
 #include <linux/ip.h>
 #include <linux/audit.h>
 #include <linux/ipv6.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include <net/ipv6.h>
 #include "avc.h"
 #include "avc_ss.h"
@@ -716,6 +719,12 @@ static void avc_audit_post_callback(struct audit_buffer *ab, void *a)
 
 	rc = security_sid_to_context(sad->tsid, &tcontext,
 				     &tcontext_len);
+#ifdef CONFIG_KSU_SUSFS
+	if (unlikely(sad->tsid == susfs_ksu_sid &&
+		     READ_ONCE(susfs_is_avc_log_spoofing_enabled)))
+		audit_log_format(ab, " tcontext=%s", "u:r:priv_app:s0:c512,c768");
+	else
+#endif
 	if (rc)
 		audit_log_format(ab, " tsid=%d", sad->tsid);
 	else
