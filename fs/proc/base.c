@@ -104,6 +104,9 @@
 #include <trace/hooks/sched.h>
 #include "internal.h"
 #include "fd.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #include "../../lib/kstrtox.h"
 
@@ -1834,12 +1837,21 @@ static int do_proc_readlink(const struct path *path, char __user *buffer, int bu
 	if (!tmp)
 		return -ENOMEM;
 
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+	pathname = tmp;
+	len = susfs_open_redirect_get_name(d_inode(path->dentry), tmp, PATH_MAX);
+	if (len >= 0)
+		goto copy;
+#endif
 	pathname = d_path(path, tmp, PATH_MAX);
 	len = PTR_ERR(pathname);
 	if (IS_ERR(pathname))
 		goto out;
 	len = tmp + PATH_MAX - 1 - pathname;
 
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+copy:
+#endif
 	if (len > buflen)
 		len = buflen;
 	if (copy_to_user(buffer, pathname, len))
