@@ -301,6 +301,11 @@ static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat
 			  u32 request_mask)
 {
 	int error = vfs_getattr(path, stat, request_mask, flags);
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/* only the kstat spoofer has set a mnt_id by now */
+	bool hide_mnt = real_mount(path->mnt)->mnt_id >= DEFAULT_KSU_MNT_ID &&
+			(stat->mnt_id || susfs_is_current_proc_umounted());
+#endif
 	if (error)
 		return error;
 
@@ -315,6 +320,13 @@ static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat
 	if (path_mounted(path))
 		stat->attributes |= STATX_ATTR_MOUNT_ROOT;
 	stat->attributes_mask |= STATX_ATTR_MOUNT_ROOT;
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (hide_mnt) {
+		stat->mnt_id = susfs_get_non_sus_mnt_id(real_mount(path->mnt),
+				request_mask & STATX_MNT_ID_UNIQUE);
+		stat->attributes &= ~STATX_ATTR_MOUNT_ROOT;
+	}
+#endif
 	return 0;
 }
 

@@ -1721,6 +1721,10 @@ static bool __follow_mount_rcu(struct nameidata *nd, struct path *path)
 		if (flags & DCACHE_MOUNTED) {
 			struct mount *mounted = __lookup_mnt(path->mnt, dentry);
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+			if (mounted && susfs_is_mnt_skipped(mounted))
+				mounted = NULL;
+#endif
 			if (mounted) {
 				path->mnt = &mounted->mnt;
 				dentry = path->dentry = mounted->mnt.mnt_root;

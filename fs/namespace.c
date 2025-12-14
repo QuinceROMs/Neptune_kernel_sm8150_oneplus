@@ -34,6 +34,9 @@
 #include <linux/mnt_idmapping.h>
 #include <linux/pidfs.h>
 #include <linux/nstree.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #include "pnode.h"
 #include "internal.h"
@@ -224,10 +227,39 @@ struct mnt_cover {
 	struct rcu_head rcu;
 };
 
-static int mnt_alloc_id(struct mount *mnt)
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+/* mnt_id_unique of the sus mounts, protected by the lock of mnt_id_xa */
+static u64 susfs_mnt_id_ctr = DEFAULT_KSU_MNT_ID_UNIQUE;
+
+static int susfs_mnt_alloc_id(struct mount *mnt, int shared_id)
+{
+	int res = 0;
+
+	xa_lock(&mnt_id_xa);
+	if (shared_id)
+		mnt->mnt_id = shared_id;
+	else
+		res = __xa_alloc(&mnt_id_xa, &mnt->mnt_id, mnt,
+				 XA_LIMIT(DEFAULT_KSU_MNT_ID, INT_MAX), GFP_KERNEL);
+	if (!res)
+		mnt->mnt_id_unique = ++susfs_mnt_id_ctr;
+	xa_unlock(&mnt_id_xa);
+	return res;
+}
+#endif
+
+/* @old is the mount that is cloned, if any, and @flag its CL_* flags */
+static int mnt_alloc_id(struct mount *mnt, const struct mount *old, int flag)
 {
 	int res;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/* a namespace copied by ksu keeps the ids, its regular mounts must not turn sus */
+	if (susfs_is_ksu_mounting())
+		return susfs_mnt_alloc_id(mnt, flag & CL_COPY_MNT_NS ? old->mnt_id : 0);
+	if (old && old->mnt_id >= DEFAULT_KSU_MNT_ID)
+		return susfs_mnt_alloc_id(mnt, 0);
+#endif
 	xa_lock(&mnt_id_xa);
 	res = __xa_alloc(&mnt_id_xa, &mnt->mnt_id, mnt, xa_limit_31b, GFP_KERNEL);
 	if (!res)
@@ -238,6 +270,11 @@ static int mnt_alloc_id(struct mount *mnt)
 
 static void mnt_free_id(struct mount *mnt)
 {
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	/* the id may be shared, see susfs_mnt_alloc_id() */
+	if (xa_load(&mnt_id_xa, mnt->mnt_id) != mnt)
+		return;
+#endif
 	xa_erase(&mnt_id_xa, mnt->mnt_id);
 }
 
@@ -246,8 +283,14 @@ static void mnt_free_id(struct mount *mnt)
  */
 static int mnt_alloc_group_id(struct mount *mnt)
 {
-	int res = ida_alloc_min(&mnt_group_ida, 1, GFP_KERNEL);
+	int min = 1;
+	int res;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_current_ksu_domain())
+		min = DEFAULT_KSU_MNT_GROUP_ID;
+#endif
+	res = ida_alloc_min(&mnt_group_ida, min, GFP_KERNEL);
 	if (res < 0)
 		return res;
 	mnt->mnt_group_id = res;
@@ -311,7 +354,8 @@ int mnt_get_count(struct mount *mnt)
 #endif
 }
 
-static struct mount *alloc_vfsmnt(const char *name)
+static struct mount *alloc_vfsmnt(const char *name, const struct mount *old,
+				  int flag)
 {
 	struct mount *mnt = kmem_cache_zalloc(mnt_cache, GFP_KERNEL);
 	if (mnt) {
@@ -321,7 +365,7 @@ static struct mount *alloc_vfsmnt(const char *name)
 		if (!mnt->mnt_cover)
 			goto out_free_cache;
 
-		err = mnt_alloc_id(mnt);
+		err = mnt_alloc_id(mnt, old, flag);
 		if (err)
 			goto out_free_cache;
 
@@ -865,6 +909,10 @@ struct vfsmount *lookup_mnt(const struct path *path)
 	do {
 		seq = read_seqbegin(&mount_lock);
 		child_mnt = __lookup_mnt(path->mnt, path->dentry);
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+		if (child_mnt && susfs_is_mnt_skipped(child_mnt))
+			child_mnt = NULL;
+#endif
 		m = child_mnt ? &child_mnt->mnt : NULL;
 	} while (!legitimize_mnt(m, seq));
 	rcu_read_unlock();
@@ -1264,7 +1312,7 @@ struct vfsmount *vfs_create_mount(struct fs_context *fc)
 	if (!fc->root)
 		return ERR_PTR(-EINVAL);
 
-	mnt = alloc_vfsmnt(fc->source);
+	mnt = alloc_vfsmnt(fc->source, NULL, 0);
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 
@@ -1332,7 +1380,7 @@ static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 	struct mount *mnt;
 	int err;
 
-	mnt = alloc_vfsmnt(old->mnt_devname);
+	mnt = alloc_vfsmnt(old->mnt_devname, old, flag);
 	if (!mnt)
 		return ERR_PTR(-ENOMEM);
 
@@ -1648,6 +1696,11 @@ static int m_show(struct seq_file *m, void *v)
 {
 	struct proc_mounts *p = m->private;
 	struct mount *r = v;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_mnt_hidden(r))
+		return 0;
+#endif
 	return p->show(m, &r->mnt);
 }
 
@@ -4461,6 +4514,9 @@ struct mnt_namespace *copy_mnt_ns(u64 flags, struct mnt_namespace *ns,
 		copy_flags = CL_COPY_UNBINDABLE | CL_EXPIRE;
 	if (user_ns != ns->user_ns)
 		copy_flags |= CL_SLAVE;
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	copy_flags |= CL_COPY_MNT_NS;
+#endif
 
 	if (flags & CLONE_EMPTY_MNTNS)
 		new = clone_mnt(old, old->mnt.mnt_root, copy_flags);
@@ -5438,6 +5494,10 @@ static struct vfsmount *lookup_mnt_in_ns(u64 id, struct mnt_namespace *ns)
 
 	if (!mnt || mnt->mnt_id_unique != id)
 		return NULL;
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_mnt_hidden(mnt))
+		return NULL;
+#endif
 
 	return &mnt->mnt;
 }
@@ -5948,6 +6008,10 @@ static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
 		WARN_ON_ONCE(ns != NULL);
 
 		s->mnt = mnt_file->f_path.mnt;
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+		if (susfs_is_mnt_hidden(real_mount(s->mnt)))
+			return -ENOENT;
+#endif
 		ns = real_mount(s->mnt)->mnt_ns;
 		if (IS_ERR(ns))
 			return PTR_ERR(ns);
@@ -6296,6 +6360,10 @@ static ssize_t do_listmount(struct klistmount *kls, bool reverse)
 	for (ret = 0, r = first; r && nr_mnt_ids; r = listmnt_next(r, reverse)) {
 		if (r->mnt_id_unique == mnt_parent_id)
 			continue;
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+		if (susfs_is_mnt_hidden(r))
+			continue;
+#endif
 		if (!is_path_reachable(r, r->mnt.mnt_root, &orig))
 			continue;
 		*mnt_ids = r->mnt_id_unique;
@@ -6791,6 +6859,39 @@ const struct proc_ns_operations mntns_operations = {
 	.install	= mntns_install,
 	.owner		= mntns_owner,
 };
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+bool susfs_is_mnt_hidden(const struct mount *mnt)
+{
+	return mnt->mnt_id >= DEFAULT_KSU_MNT_ID &&
+	       static_branch_likely(&susfs_is_hide_sus_mnts_for_non_su_procs_enabled) &&
+	       !susfs_is_current_ksu_domain();
+}
+#endif
+
+#ifdef CONFIG_KSU_SUSFS
+/* The closest mount below @mnt that is not a sus one. Call under mount_lock. */
+static struct mount *susfs_non_sus_mnt(struct mount *mnt)
+{
+	while (mnt->mnt_id >= DEFAULT_KSU_MNT_ID && mnt_has_parent(mnt))
+		mnt = mnt->mnt_parent;
+	return mnt;
+}
+
+u64 susfs_get_non_sus_mnt_id(struct mount *mnt, bool unique)
+{
+	guard(mount_locked_reader)();
+	mnt = susfs_non_sus_mnt(mnt);
+	return unique ? mnt->mnt_id_unique : mnt->mnt_id;
+}
+
+/* The caller has to mntput() the returned mount. */
+struct vfsmount *susfs_get_non_sus_vfsmnt(struct vfsmount *vfsmnt)
+{
+	guard(mount_locked_reader)();
+	return mntget(&susfs_non_sus_mnt(real_mount(vfsmnt))->mnt);
+}
+#endif
 
 #ifdef CONFIG_SYSCTL
 static const struct ctl_table fs_namespace_sysctls[] = {

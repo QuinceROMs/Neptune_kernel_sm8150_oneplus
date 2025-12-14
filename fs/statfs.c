@@ -9,7 +9,11 @@
 #include <linux/security.h>
 #include <linux/uaccess.h>
 #include <linux/compat.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include "internal.h"
+#include "mount.h"
 
 static int flags_by_mnt(int mnt_flags)
 {
@@ -87,6 +91,17 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
 	int error;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_mnt_skipped(real_mount(path->mnt))) {
+		struct vfsmount *mnt = susfs_get_non_sus_vfsmnt(path->mnt);
+
+		error = statfs_by_dentry(mnt->mnt_root, buf);
+		if (!error)
+			buf->f_flags = calculate_f_flags(mnt);
+		mntput(mnt);
+		return error;
+	}
+#endif
 	error = statfs_by_dentry(path->dentry, buf);
 	if (!error)
 		buf->f_flags = calculate_f_flags(path->mnt);
