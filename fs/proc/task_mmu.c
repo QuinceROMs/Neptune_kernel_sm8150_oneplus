@@ -621,6 +621,10 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 	if (vma->vm_file) {
 		const struct inode *inode = file_user_inode(vma->vm_file);
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+		if (SUSFS_IS_VMA_SUS_MAP(vma))
+			return;
+#endif
 		dev = inode->i_sb->s_dev;
 		ino = inode->i_ino;
 		pgoff = ((loff_t)vma->vm_pgoff) << PAGE_SHIFT;
@@ -805,6 +809,10 @@ next_vma:
 	/* user requested only file-backed VMA, keep iterating */
 	if ((flags & PROCMAP_QUERY_FILE_BACKED_VMA) && !vma->vm_file)
 		goto skip_vma;
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+	if (SUSFS_IS_VMA_SUS_MAP(vma))
+		goto skip_vma;
+#endif
 
 	/* VMA permissions should satisfy query flags */
 	if (flags & PROCMAP_QUERY_VMA_FLAGS) {
@@ -1557,6 +1565,11 @@ static void smap_gather_stats(struct proc_maps_private *priv,
 	if (vma == get_gate_vma(priv->lock_ctx.mm))
 		return;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+	if (SUSFS_IS_VMA_SUS_MAP(vma))
+		return;
+#endif
+
 	/* Might sleep. Drop RCU read lock but keep the VMA locked. */
 	drop_rcu(priv);
 
@@ -1638,6 +1651,11 @@ static int show_smap(struct seq_file *m, void *v)
 	struct proc_maps_private *priv = m->private;
 	struct vm_area_struct *vma = v;
 	struct mem_size_stats mss = {};
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+	if (SUSFS_IS_VMA_SUS_MAP(vma))
+		return 0;
+#endif
 
 	smap_gather_stats(priv, vma, &mss, 0);
 
@@ -2444,7 +2462,24 @@ static int pagemap_hugetlb_range(pte_t *ptep, unsigned long hmask,
 #define pagemap_hugetlb_range	NULL
 #endif /* HUGETLB_PAGE */
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+/*
+ * The entries of a sus map read as a hole, dropping them would shift the ones
+ * that follow. A walk with a ->test_walk() has to handle VM_PFNMAP on its own.
+ */
+static int pagemap_test_walk(unsigned long start, unsigned long end,
+			     struct mm_walk *walk)
+{
+	if (!(walk->vma->vm_flags & VM_PFNMAP) && !SUSFS_IS_VMA_SUS_MAP(walk->vma))
+		return 0;
+	return pagemap_pte_hole(start, end, -1, walk) ?: 1;
+}
+#endif
+
 static const struct mm_walk_ops pagemap_ops = {
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+	.test_walk	= pagemap_test_walk,
+#endif
 	.pmd_entry	= pagemap_pmd_range,
 	.pte_hole	= pagemap_pte_hole,
 	.hugetlb_entry	= pagemap_hugetlb_range,
@@ -2910,6 +2945,11 @@ static int pagemap_scan_test_walk(unsigned long start, unsigned long end,
 
 	if (vma->vm_flags & VM_PFNMAP)
 		return 1;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+	if (SUSFS_IS_VMA_SUS_MAP(vma))
+		return 1;
+#endif
 
 	if (wp_allowed)
 		vma_category |= PAGE_IS_WPALLOWED;

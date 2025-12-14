@@ -89,6 +89,9 @@
 #include "pgalloc-track.h"
 #include "internal.h"
 #include "swap.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #if defined(LAST_CPUPID_NOT_IN_PAGE_FLAGS) && !defined(CONFIG_COMPILE_TEST)
 #warning Unfortunate NUMA and NUMA Balancing config, growing page-frame for last_cpupid.
@@ -7363,6 +7366,12 @@ static int __access_remote_vm(struct mm_struct *mm, unsigned long addr,
 			if (bytes <= 0)
 				break;
 		} else {
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+			if (SUSFS_IS_VMA_SUS_MAP(vma)) {
+				put_page(page);
+				break;
+			}
+#endif
 			folio = page_folio(page);
 			bytes = len;
 			offset = addr & (PAGE_SIZE-1);
