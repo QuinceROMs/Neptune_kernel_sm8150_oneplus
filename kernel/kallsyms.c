@@ -33,6 +33,9 @@
 #include <linux/btf_ids.h>
 
 #include "kallsyms_internal.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 /*
  * Expand a compressed symbol data into the resulting uncompressed string,
@@ -757,6 +760,42 @@ static void s_stop(struct seq_file *m, void *p)
 {
 }
 
+#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+static bool susfs_is_symbol_hidden(const char *name)
+{
+	static const char * const prefixes[] = {
+		"is_manager_",
+		"escape_to_",
+		"escape_with_",
+		"setup_selinux",
+		"track_throne",
+		"on_post_fs_data",
+		"try_umount",
+		"handle_sepolicy",
+		"getenforce",
+		"setenforce",
+		"is_zygote",
+	};
+	const char *p;
+	int i;
+
+	if (strstr(name, "susfs") || strstr(name, "kernelsu"))
+		return true;
+
+	/* the checksum helpers are no part of KernelSU */
+	for (p = name; (p = strstr(p, "ksu")); p += 3) {
+		if (p[3] != 'm')
+			return true;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(prefixes); i++) {
+		if (str_has_prefix(name, prefixes[i]))
+			return true;
+	}
+	return false;
+}
+#endif
+
 static int s_show(struct seq_file *m, void *p)
 {
 	void *value;
@@ -765,6 +804,11 @@ static int s_show(struct seq_file *m, void *p)
 	/* Some debugging symbols have no name.  Ignore them. */
 	if (!iter->name[0])
 		return 0;
+
+#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+	if (!iter->module_name[0] && susfs_is_symbol_hidden(iter->name))
+		return 0;
+#endif
 
 	value = iter->show_value ? (void *)iter->value : NULL;
 
