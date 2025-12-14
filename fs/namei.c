@@ -40,6 +40,9 @@
 #include <linux/bitops.h>
 #include <linux/init_task.h>
 #include <linux/uaccess.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #include <asm/runtime-const.h>
 
@@ -1717,6 +1720,7 @@ static bool __follow_mount_rcu(struct nameidata *nd, struct path *path)
 
 		if (flags & DCACHE_MOUNTED) {
 			struct mount *mounted = __lookup_mnt(path->mnt, dentry);
+
 			if (mounted) {
 				path->mnt = &mounted->mnt;
 				dentry = path->dentry = mounted->mnt.mnt_root;
@@ -1789,6 +1793,27 @@ static struct dentry *lookup_dcache(const struct qstr *name,
 	return dentry;
 }
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+/*
+ * Whoever finds a sus path has to look for a name that does not exist instead.
+ * Returns true if @dentry, found as @name in @dir, is one and points @name to
+ * @fake, which gets that other name.
+ */
+static bool susfs_fake_name(struct dentry *dentry, struct dentry *dir,
+			    const struct qstr **name, struct qstr *fake)
+{
+	if (*name == fake || !susfs_is_dentry_sus_path(dentry))
+		return false;
+
+	*fake = QSTR(SUSFS_FAKE_NAME);
+	fake->hash = full_name_hash(dir, fake->name, fake->len);
+	if (dir->d_flags & DCACHE_OP_HASH)
+		dir->d_op->d_hash(dir, fake);
+	*name = fake;
+	return true;
+}
+#endif
+
 /*
  * Parent directory has inode locked exclusive.  This is one
  * and only case when ->lookup() gets called on non in-lookup
@@ -1804,7 +1829,11 @@ static struct dentry *lookup_one_qstr_excl(const struct qstr *name,
 	struct dentry *dentry;
 	struct dentry *old;
 	struct inode *dir;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	struct qstr fake;
 
+again:
+#endif
 	dentry = lookup_dcache(name, base, flags);
 	if (dentry)
 		goto found;
@@ -1824,6 +1853,12 @@ static struct dentry *lookup_one_qstr_excl(const struct qstr *name,
 		dentry = old;
 	}
 found:
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_fake_name(dentry, base, &name, &fake)) {
+		dput(dentry);
+		goto again;
+	}
+#endif
 	if (IS_ERR(dentry))
 		return dentry;
 	if (d_is_negative(dentry) && !(flags & LOOKUP_CREATE)) {
@@ -1855,6 +1890,9 @@ static struct dentry *lookup_fast(struct nameidata *nd)
 {
 	struct dentry *dentry, *parent = nd->path.dentry;
 	int status = 1;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	bool is_last = nd->state & (ND_STATE_LOOKUP_LAST | ND_STATE_OPEN_LAST);
+#endif
 
 	/*
 	 * Rename seqlock is not required here because in the off chance
@@ -1863,6 +1901,11 @@ static struct dentry *lookup_fast(struct nameidata *nd)
 	 */
 	if (nd->flags & LOOKUP_RCU) {
 		dentry = __d_lookup_rcu(parent, &nd->last, &nd->next_seq);
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		/* __d_lookup_rcu() takes no reference, nothing to drop here */
+		if (is_last && susfs_is_dentry_sus_path(dentry))
+			dentry = NULL;
+#endif
 		if (unlikely(!dentry)) {
 			if (!try_to_unlazy(nd))
 				return ERR_PTR(-ECHILD);
@@ -1887,6 +1930,12 @@ static struct dentry *lookup_fast(struct nameidata *nd)
 					      dentry, nd->flags);
 	} else {
 		dentry = __d_lookup(parent, &nd->last);
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		if (is_last && susfs_is_dentry_sus_path(dentry)) {
+			dput(dentry);
+			dentry = NULL;
+		}
+#endif
 		if (unlikely(!dentry))
 			return NULL;
 		status = d_revalidate(nd->inode, &nd->last, dentry, nd->flags);
@@ -1907,6 +1956,9 @@ static struct dentry *__lookup_slow(const struct qstr *name,
 {
 	struct dentry *dentry, *old;
 	struct inode *inode = dir->d_inode;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	struct qstr fake;
+#endif
 
 	/* Don't go there if it's already dead */
 	if (unlikely(IS_DEADDIR(inode)))
@@ -1934,6 +1986,13 @@ again:
 			dentry = old;
 		}
 	}
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if ((flags & ND_FLAGS_LOOKUP_LAST) &&
+	    susfs_fake_name(dentry, dir, &name, &fake)) {
+		dput(dentry);
+		goto again;
+	}
+#endif
 	return dentry;
 }
 
@@ -2290,7 +2349,13 @@ static __always_inline const char *walk_component(struct nameidata *nd, int flag
 	if (IS_ERR(dentry))
 		return ERR_CAST(dentry);
 	if (unlikely(!dentry)) {
-		dentry = lookup_slow(&nd->last, nd->path.dentry, nd->flags);
+		unsigned int lookup_flags = nd->flags;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		if (nd->state & ND_STATE_LOOKUP_LAST)
+			lookup_flags |= ND_FLAGS_LOOKUP_LAST;
+#endif
+		dentry = lookup_slow(&nd->last, nd->path.dentry, lookup_flags);
 		if (IS_ERR(dentry))
 			return ERR_CAST(dentry);
 	}
@@ -2611,6 +2676,11 @@ static int link_path_walk(const char *name, struct nameidata *nd)
 		const char *link;
 		unsigned long lastword;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		/* walking a sub path of a sus path */
+		if (susfs_is_inode_sus_path(nd->inode))
+			return -ENOENT;
+#endif
 		idmap = mnt_idmap(nd->path.mnt);
 		err = may_lookup(idmap, nd);
 		if (unlikely(err))
@@ -2675,6 +2745,10 @@ OK:
 			continue;
 		}
 		if (unlikely(!d_can_lookup(nd->path.dentry))) {
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+			if (susfs_is_inode_sus_path(nd->inode))
+				return -ENOENT;
+#endif
 			if (nd->flags & LOOKUP_RCU) {
 				if (!try_to_unlazy(nd))
 					return -ECHILD;
@@ -2803,6 +2877,9 @@ static inline const char *lookup_last(struct nameidata *nd)
 	if (nd->last_type == LAST_NORM && nd->last.name[nd->last.len])
 		nd->flags |= LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	nd->state |= ND_STATE_LOOKUP_LAST;
+#endif
 	return walk_component(nd, WALK_TRAILING);
 }
 
@@ -4457,8 +4534,13 @@ static struct dentry *lookup_open(struct nameidata *nd, struct file *file,
 	int error, create_error;
 	umode_t mode;
 	bool got_write;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	struct qstr fake;
+#endif
+	const struct qstr *last;
 
 retry:
+	last = &nd->last;
 	open_flag = op->open_flag;
 	got_write = false;
 	mode = op->mode;
@@ -4482,17 +4564,20 @@ retry:
 	}
 
 	file->f_mode &= ~FMODE_CREATED;
-	dentry = d_lookup(dir, &nd->last);
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+again:
+#endif
+	dentry = d_lookup(dir, last);
 	for (;;) {
 		if (!dentry) {
-			dentry = d_alloc_parallel(dir, &nd->last);
+			dentry = d_alloc_parallel(dir, last);
 			if (IS_ERR(dentry))
 				goto out;
 		}
 		if (d_in_lookup(dentry))
 			break;
 
-		error = d_revalidate(dir_inode, &nd->last, dentry, nd->flags);
+		error = d_revalidate(dir_inode, last, dentry, nd->flags);
 		if (likely(error > 0))
 			break;
 		if (error)
@@ -4585,6 +4670,13 @@ retry:
 	if (error)
 		goto out_dput;
 out:
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (!(file->f_mode & FMODE_OPENED) &&
+	    susfs_fake_name(dentry, dir, &last, &fake)) {
+		dput(dentry);
+		goto again;
+	}
+#endif
 	if (!IS_ERR(dentry)) {
 		if (file->f_mode & FMODE_CREATED)
 			fsnotify_create(dir_inode, dentry);
@@ -4754,6 +4846,9 @@ static const char *open_last_lookups(struct nameidata *nd,
 	struct dentry *dentry;
 	const char *res;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	nd->state |= ND_STATE_OPEN_LAST;
+#endif
 	nd->flags |= op->intent;
 
 	if (nd->last_type != LAST_NORM) {

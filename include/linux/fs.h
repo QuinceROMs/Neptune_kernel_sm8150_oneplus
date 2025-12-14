@@ -1859,6 +1859,10 @@ struct dir_context {
 	int count;
 	/* @actor supports these flags in d_type high bits */
 	unsigned int dt_flags_mask;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/* set by iterate_dir(), the inodes the entries are looked up in */
+	struct super_block *sb;
+#endif
 };
 
 /* If OR-ed with d_type, pending signals are not checked */

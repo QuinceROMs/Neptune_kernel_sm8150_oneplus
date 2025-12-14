@@ -21,6 +21,9 @@
 #include <linux/unistd.h>
 #include <linux/compat.h>
 #include <linux/uaccess.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #define dirent_size(dirent, len) offsetof(typeof(*(dirent)), d_name[len])
 
@@ -111,6 +114,9 @@ int iterate_dir(struct file *file, struct dir_context *ctx)
 	res = -ENOENT;
 	if (!IS_DEADDIR(inode)) {
 		ctx->pos = file->f_pos;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		ctx->sb = inode->i_sb;
+#endif
 		res = file->f_op->iterate_shared(file, ctx);
 		file->f_pos = ctx->pos;
 		fsnotify_access(file);
@@ -198,6 +204,10 @@ static bool fillonedir(struct dir_context *ctx, const char *name, int namlen,
 	buf->result = verify_dirent_name(name, namlen);
 	if (buf->result)
 		return false;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_is_ino_sus_path(ctx->sb, ino))
+		return true;
+#endif
 	d_ino = ino;
 	if (sizeof(d_ino) < sizeof(ino) && d_ino != ino) {
 		buf->result = -EOVERFLOW;
@@ -275,6 +285,10 @@ static bool filldir(struct dir_context *ctx, const char *name, int namlen,
 	buf->error = verify_dirent_name(name, namlen);
 	if (unlikely(buf->error))
 		return false;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_is_ino_sus_path(ctx->sb, ino))
+		return true;
+#endif
 	buf->error = -EINVAL;	/* only used if we fail.. */
 	if (reclen > ctx->count)
 		return false;
@@ -359,6 +373,10 @@ static bool filldir64(struct dir_context *ctx, const char *name, int namlen,
 	buf->error = verify_dirent_name(name, namlen);
 	if (unlikely(buf->error))
 		return false;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_is_ino_sus_path(ctx->sb, ino))
+		return true;
+#endif
 	buf->error = -EINVAL;	/* only used if we fail.. */
 	if (reclen > ctx->count)
 		return false;
@@ -445,6 +463,10 @@ static bool compat_fillonedir(struct dir_context *ctx, const char *name,
 	buf->result = verify_dirent_name(name, namlen);
 	if (buf->result)
 		return false;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_is_ino_sus_path(ctx->sb, ino))
+		return true;
+#endif
 	d_ino = ino;
 	if (sizeof(d_ino) < sizeof(ino) && d_ino != ino) {
 		buf->result = -EOVERFLOW;
@@ -516,6 +538,10 @@ static bool compat_filldir(struct dir_context *ctx, const char *name, int namlen
 	buf->error = verify_dirent_name(name, namlen);
 	if (unlikely(buf->error))
 		return false;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_is_ino_sus_path(ctx->sb, ino))
+		return true;
+#endif
 	buf->error = -EINVAL;	/* only used if we fail.. */
 	if (reclen > ctx->count)
 		return false;
