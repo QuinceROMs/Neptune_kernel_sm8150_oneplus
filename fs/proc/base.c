@@ -2450,6 +2450,10 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 	for_each_vma(vmi, vma) {
 		if (!vma->vm_file)
 			continue;
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+		if (SUSFS_IS_VMA_SUS_MAP(vma))
+			continue;
+#endif
 		if (++pos <= ctx->pos)
 			continue;
 
