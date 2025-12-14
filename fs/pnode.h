@@ -26,6 +26,9 @@
 #define CL_MAKE_SHARED 		0x08
 #define CL_PRIVATE 		0x10
 #define CL_COPY_MNT_NS_FILE	0x40
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+#define CL_COPY_MNT_NS		0x80	/* copy_mnt_ns() */
+#endif
 
 /*
  * EXCL[namespace_sem]

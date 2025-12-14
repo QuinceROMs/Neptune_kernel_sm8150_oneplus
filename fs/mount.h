@@ -3,6 +3,9 @@
 #include <linux/seq_file.h>
 #include <linux/poll.h>
 #include <linux/ns_common.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include <linux/fs_pin.h>
 
 extern struct file_system_type nullfs_fs_type;
@@ -145,6 +148,25 @@ static inline int is_mounted(struct vfsmount *mnt)
 }
 
 extern struct mount *__lookup_mnt(struct vfsmount *, struct dentry *);
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+/*
+ * Path walks of the umounted processes pass the sus mounts by. Whatever changes
+ * the mount tree has to see them, so this is not a part of __lookup_mnt().
+ */
+static inline bool susfs_is_mnt_skipped(const struct mount *mnt)
+{
+	return mnt->mnt_id >= DEFAULT_KSU_MNT_ID &&
+	       susfs_is_current_proc_umounted();
+}
+
+bool susfs_is_mnt_hidden(const struct mount *mnt);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS
+u64 susfs_get_non_sus_mnt_id(struct mount *mnt, bool unique);
+struct vfsmount *susfs_get_non_sus_vfsmnt(struct vfsmount *vfsmnt);
+#endif
 
 extern int __legitimize_mnt(struct vfsmount *, unsigned);
 

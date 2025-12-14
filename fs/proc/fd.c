@@ -20,12 +20,34 @@
 #include "internal.h"
 #include "fd.h"
 
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+/* The inode an umounted process finds at the path of @file */
+static void susfs_spoof_ino(struct file *file, u64 *ino)
+{
+	char *buf = kmalloc(PATH_MAX, GFP_KERNEL);
+	struct path path;
+	char *name;
+
+	if (!buf)
+		return;
+
+	name = d_path(&file->f_path, buf, PATH_MAX);
+	if (!IS_ERR(name) && !kern_path(name, 0, &path)) {
+		*ino = d_backing_inode(path.dentry)->i_ino;
+		path_put(&path);
+	}
+	kfree(buf);
+}
+#endif
+
 static int seq_show(struct seq_file *m, void *v)
 {
 	struct files_struct *files = NULL;
 	int f_flags = 0, ret = -ENOENT;
 	struct file *file = NULL;
 	struct task_struct *task;
+	int mnt_id;
+	u64 ino;
 
 	task = get_proc_task(m->private);
 	if (!task)
@@ -54,10 +76,16 @@ static int seq_show(struct seq_file *m, void *v)
 	if (ret)
 		return ret;
 
+	mnt_id = real_mount(file->f_path.mnt)->mnt_id;
+	ino = file_inode(file)->i_ino;
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_mnt_skipped(real_mount(file->f_path.mnt))) {
+		mnt_id = susfs_get_non_sus_mnt_id(real_mount(file->f_path.mnt), false);
+		susfs_spoof_ino(file, &ino);
+	}
+#endif
 	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\nino:\t%llu\n",
-		   (long long)file->f_pos, f_flags,
-		   real_mount(file->f_path.mnt)->mnt_id,
-		   file_inode(file)->i_ino);
+		   (long long)file->f_pos, f_flags, mnt_id, ino);
 
 	/* show_fd_locks() never dereferences files, so a stale value is safe */
 	show_fd_locks(m, file, files);

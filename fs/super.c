@@ -40,6 +40,9 @@
 #include <linux/fs_context.h>
 #include <linux/fserror.h>
 #include <uapi/linux/mount.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include "internal.h"
 
 static int thaw_super_locked(struct super_block *sb, enum freeze_holder who,
@@ -1279,13 +1282,18 @@ static DEFINE_IDA(unnamed_dev_ida);
  */
 int get_anon_bdev(dev_t *p)
 {
-	int dev;
-
 	/*
 	 * Many userspace utilities consider an FSID of 0 invalid.
 	 * Always return at least 1 from get_anon_bdev.
 	 */
-	dev = ida_alloc_range(&unnamed_dev_ida, 1, (1 << MINORBITS) - 1,
+	int min = 1;
+	int dev;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_is_ksu_mounting())
+		min = DEFAULT_KSU_MNT_MINOR_DEV;
+#endif
+	dev = ida_alloc_range(&unnamed_dev_ida, min, (1 << MINORBITS) - 1,
 			GFP_ATOMIC);
 	if (dev == -ENOSPC)
 		dev = -EMFILE;
