@@ -24,6 +24,9 @@
 #include <linux/overflow.h>
 #include <linux/buildid.h>
 #include <linux/hex.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #include <asm/elf.h>
 #include <asm/tlb.h>
@@ -591,6 +594,16 @@ static int show_vma_header_prefix(struct seq_file *m, unsigned long start,
 	return 0;
 }
 
+#ifdef CONFIG_KSU_SUSFS
+/* What userspace gets to see as the device and the inode of a mapped file */
+static void susfs_spoof_vma_file(const struct inode *inode, dev_t *dev, u64 *ino)
+{
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	susfs_show_map_vma_spoofer(inode, dev, ino);
+#endif
+}
+#endif
+
 static void
 show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 {
@@ -608,6 +621,9 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 		dev = inode->i_sb->s_dev;
 		ino = inode->i_ino;
 		pgoff = ((loff_t)vma->vm_pgoff) << PAGE_SHIFT;
+#ifdef CONFIG_KSU_SUSFS
+		susfs_spoof_vma_file(inode, &dev, &ino);
+#endif
 	}
 
 	start = vma->vm_start;
@@ -871,11 +887,16 @@ static int do_procmap_query(struct mm_struct *mm, void __user *uarg)
 
 	if (vma->vm_file) {
 		const struct inode *inode = file_user_inode(vma->vm_file);
+		dev_t dev = inode->i_sb->s_dev;
+		u64 ino = inode->i_ino;
 
+#ifdef CONFIG_KSU_SUSFS
+		susfs_spoof_vma_file(inode, &dev, &ino);
+#endif
 		karg.vma_offset = ((__u64)vma->vm_pgoff) << PAGE_SHIFT;
-		karg.dev_major = MAJOR(inode->i_sb->s_dev);
-		karg.dev_minor = MINOR(inode->i_sb->s_dev);
-		karg.inode = inode->i_ino;
+		karg.dev_major = MAJOR(dev);
+		karg.dev_minor = MINOR(dev);
+		karg.inode = ino;
 	} else {
 		karg.vma_offset = 0;
 		karg.dev_major = 0;

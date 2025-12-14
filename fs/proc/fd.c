@@ -84,6 +84,9 @@ static int seq_show(struct seq_file *m, void *v)
 		susfs_spoof_ino(file, &ino);
 	}
 #endif
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	susfs_sus_kstat_spoof_proc_fd_seq_show(file_inode(file), &mnt_id, &ino);
+#endif
 	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\nino:\t%llu\n",
 		   (long long)file->f_pos, f_flags, mnt_id, ino);
 
