@@ -175,7 +175,7 @@ static void __init ion_system_init_heaps(void)
 	int ret;
 
 	ion_heaps[count++] = (struct ion_heap_data) {
-		.name = "system",
+		.name = "ion_system_heap",
 		.type = ION_HEAP_TYPE_SYSTEM,
 		.heap_id = ION_SYSTEM_HEAP_ID,
 	};
