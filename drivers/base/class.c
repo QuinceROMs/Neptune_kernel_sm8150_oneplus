@@ -126,6 +126,32 @@ static const struct kobj_type class_ktype = {
 	.child_ns_type	= class_child_ns_type,
 };
 
+/* Only remove aliases whose creation succeeded, before device_del(). */
+int class_create_device_link(struct device *dev, const char *name)
+{
+	struct subsys_private *sp = class_to_subsys(dev->class);
+	int ret;
+
+	if (!sp)
+		return -EINVAL;
+
+	ret = sysfs_create_link_nowarn(&sp->subsys.kobj, &dev->kobj, name);
+	subsys_put(sp);
+
+	return ret;
+}
+
+void class_remove_device_link(struct device *dev, const char *name)
+{
+	struct subsys_private *sp = class_to_subsys(dev->class);
+
+	if (!sp)
+		return;
+
+	sysfs_delete_link(&sp->subsys.kobj, &dev->kobj, name);
+	subsys_put(sp);
+}
+
 int class_create_file_ns(const struct class *cls, const struct class_attribute *attr,
 			 const struct ns_common *ns)
 {

@@ -179,6 +179,9 @@ struct class_attribute {
 #define CLASS_ATTR_WO(_name) \
 	struct class_attribute class_attr_##_name = __ATTR_WO(_name)
 
+int __must_check class_create_device_link(struct device *dev, const char *name);
+void class_remove_device_link(struct device *dev, const char *name);
+
 int __must_check class_create_file_ns(const struct class *class, const struct class_attribute *attr,
 				      const struct ns_common *ns);
 void class_remove_file_ns(const struct class *class, const struct class_attribute *attr,
