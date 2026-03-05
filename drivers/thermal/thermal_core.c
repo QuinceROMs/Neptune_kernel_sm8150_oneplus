@@ -19,6 +19,7 @@
 #include <linux/reboot.h>
 #include <linux/string.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/suspend.h>
 
 #define CREATE_TRACE_POINTS
@@ -1564,6 +1565,16 @@ thermal_zone_device_register_with_trips(const char *type,
 	if (result)
 		goto remove_hwmon;
 
+	/* OnePlus Camera reads skin-therm/temp by name across reboots. */
+	if (IS_ENABLED(CONFIG_ONEPLUS_BOOT_MODE) && oneplus_sm8150_machine() &&
+	    !strcmp(tz->type, "skin-therm")) {
+		result = class_create_device_link(&tz->device, tz->type);
+		if (!result)
+			tz->has_type_link = true;
+		else
+			dev_warn(&tz->device, "Cannot link %s: %d\n", tz->type, result);
+	}
+
 	thermal_zone_init_complete(tz);
 
 	thermal_notify_tz_create(tz);
@@ -1660,6 +1671,9 @@ void thermal_zone_device_unregister(struct thermal_zone_device *tz)
 		return;
 
 	cancel_delayed_work_sync(&tz->poll_queue);
+
+	if (tz->has_type_link)
+		class_remove_device_link(&tz->device, tz->type);
 
 	thermal_thresholds_exit(tz);
 	thermal_remove_hwmon_sysfs(tz);
