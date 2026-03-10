@@ -472,7 +472,8 @@
 					trip = <&bcl_lvl0>;
 					cooling-device = <&cpu4 THERMAL_MAX_LIMIT
 							  THERMAL_MAX_LIMIT>,
-							 <&gpu 2 2>;
+							 <&gpu (THERMAL_MAX_LIMIT - 3)
+							 (THERMAL_MAX_LIMIT - 3)>;
 				};
 			};
 		};
@@ -497,7 +498,8 @@
 							  THERMAL_MAX_LIMIT>,
 							 <&cpu7 THERMAL_MAX_LIMIT
 							  THERMAL_MAX_LIMIT>,
-							 <&gpu 4 4>;
+							 <&gpu (THERMAL_MAX_LIMIT - 1)
+							 (THERMAL_MAX_LIMIT - 1)>;
 				};
 			};
 		};
@@ -2058,6 +2060,16 @@
 	compatible = "qcom,sm8150-adreno-opp-table", "operating-points-v2";
 
 	/* KGSL votes for cpu-cfg independently of the GPU OPP. */
+	opp-757000000 {
+		opp-hz = /bits/ 64 <757000000>;
+		opp-level = <RPMH_REGULATOR_LEVEL_NOM_L2>;
+		opp-peak-kBps = <8363000 0>;
+		opp-supported-hw = <0x1>;
+		qcom,bus-freq = <11>;
+		qcom,bus-min = <11>;
+		qcom,bus-max = <11>;
+	};
+
 	opp-675000000 {
 		opp-peak-kBps = <8363000 0>;
 		opp-supported-hw = <0x3>;
