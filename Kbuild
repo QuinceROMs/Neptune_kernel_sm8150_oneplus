@@ -115,3 +115,8 @@ obj-$(CONFIG_NET)	+= net/
 obj-y			+= virt/
 obj-y			+= $(ARCH_DRIVERS)
 obj-$(CONFIG_DRM_HEADER_TEST)	+= include/
+
+ifdef CONFIG_KSU
+# drivers/kernelsu includes flask.h, which is generated in security/selinux.
+$(obj)/drivers: $(obj)/security
+endif

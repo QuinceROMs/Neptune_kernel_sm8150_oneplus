@@ -464,6 +464,12 @@ static const struct cred *access_override_creds(void)
 	return override_creds(override_cred);
 }
 
+#ifdef CONFIG_KSU
+extern __attribute__((hot)) int ksu_handle_faccessat(int *dfd,
+				      const char __user **filename_user,
+				      int *mode, int *flags);
+#endif
+
 static int do_faccessat(int dfd, const char __user *filename, int mode, int flags)
 {
 	struct path path;
@@ -480,6 +486,10 @@ static int do_faccessat(int dfd, const char __user *filename, int mode, int flag
 
 	if (flags & AT_SYMLINK_NOFOLLOW)
 		lookup_flags &= ~LOOKUP_FOLLOW;
+
+#ifdef CONFIG_KSU
+	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+#endif
 
 	if (access_need_override_creds(flags)) {
 		old_cred = access_override_creds();
