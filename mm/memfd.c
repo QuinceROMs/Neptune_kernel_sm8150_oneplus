@@ -21,6 +21,9 @@
 #include <uapi/linux/memfd.h>
 #include "internal.h"
 #include "swap.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 /*
  * We need a tag: a new tag would expand every xa_node by 8 bytes,
@@ -529,6 +532,11 @@ SYSCALL_DEFINE2(memfd_create,
 	name = alloc_name(uname);
 	if (IS_ERR(name))
 		return PTR_ERR(name);
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MEMFD
+	if (susfs_sus_memfd(name))
+		return -EFAULT;
+#endif
 
 	fd_flags = (flags & MFD_CLOEXEC) ? O_CLOEXEC : 0;
 	return FD_ADD(fd_flags, memfd_alloc_file(name, flags));
