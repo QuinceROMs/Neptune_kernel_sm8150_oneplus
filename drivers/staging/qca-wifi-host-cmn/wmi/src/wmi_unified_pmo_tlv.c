@@ -948,20 +948,26 @@ static QDF_STATUS extract_gtk_rsp_event_tlv(wmi_unified_t wmi_handle,
 {
 	WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param *fixed_param;
 	WMI_GTK_OFFLOAD_STATUS_EVENTID_param_tlvs *param_buf;
+	/* Legacy SM8150 firmware omits the trailing BIGTK fields. */
+	const uint32_t min_len = offsetofend(WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param,
+					     replay_counter);
+	uint32_t tlv_len;
 
-	param_buf = (WMI_GTK_OFFLOAD_STATUS_EVENTID_param_tlvs *)evt_buf;
-	if (!param_buf) {
-		WMI_LOGE("gtk param_buf is NULL");
+	param_buf = evt_buf;
+	if (!param_buf || !param_buf->fixed_param || len < min_len) {
+		WMI_LOGE("Invalid GTK status event, length %u", len);
 		return QDF_STATUS_E_INVAL;
 	}
 
-	if (len < sizeof(WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param)) {
-		WMI_LOGE("Invalid length for GTK status");
+	fixed_param = param_buf->fixed_param;
+	tlv_len = WMITLV_GET_TLVLEN(fixed_param->tlv_header) + WMI_TLV_HDR_SIZE;
+	if (tlv_len < min_len) {
+		WMI_LOGE("Invalid GTK status TLV length %u", tlv_len);
 		return QDF_STATUS_E_INVAL;
 	}
 
-	fixed_param = (WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param *)
-		param_buf->fixed_param;
+	if (len < sizeof(*fixed_param))
+		WMI_LOGD("Legacy GTK status event, length %u", len);
 
 	if (fixed_param->vdev_id >= WLAN_UMAC_PSOC_MAX_VDEVS) {
 		wmi_err_rl("Invalid vdev_id %u", fixed_param->vdev_id);
@@ -976,7 +982,6 @@ static QDF_STATUS extract_gtk_rsp_event_tlv(wmi_unified_t wmi_handle,
 		GTK_REPLAY_COUNTER_BYTES);
 
 	return QDF_STATUS_SUCCESS;
-
 }
 
 #ifdef FEATURE_WLAN_RA_FILTERING
