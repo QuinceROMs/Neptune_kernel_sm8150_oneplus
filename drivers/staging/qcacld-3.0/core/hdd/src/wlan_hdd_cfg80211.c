@@ -6395,6 +6395,9 @@ void wlan_hdd_save_gtk_offload_params(struct hdd_adapter *adapter,
 	struct wlan_objmgr_vdev *vdev;
 	QDF_STATUS status = QDF_STATUS_E_FAILURE;
 
+	if (hdd_uses_host_rekey(adapter))
+		return;
+
 	gtk_req = qdf_mem_malloc(sizeof(*gtk_req));
 	if (!gtk_req)
 		return;
@@ -23189,6 +23192,11 @@ int __wlan_hdd_cfg80211_set_rekey_data(struct wiphy *wiphy,
 	result = wlan_hdd_validate_context(hdd_ctx);
 	if (0 != result)
 		goto out;
+
+	if (hdd_uses_host_rekey(adapter)) {
+		result = -EOPNOTSUPP;
+		goto out;
+	}
 
 	gtk_req = qdf_mem_malloc(sizeof(*gtk_req));
 	if (!gtk_req) {
