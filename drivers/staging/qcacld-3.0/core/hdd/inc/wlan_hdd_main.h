@@ -1794,6 +1794,7 @@ struct hdd_context {
 	struct wlan_objmgr_pdev *pdev;
 	mac_handle_t mac_handle;
 	struct wiphy *wiphy;
+	struct wiphy_wowlan_support wowlan;
 	qdf_spinlock_t hdd_adapter_lock;
 	qdf_list_t hdd_adapters; /* List of adapters */
 
@@ -2132,6 +2133,14 @@ struct hdd_context {
 	struct hdd_adapter_ops_history adapter_ops_history;
 	bool is_dual_mac_cfg_updated;
 };
+
+static inline bool hdd_uses_host_rekey(struct hdd_adapter *adapter)
+{
+	return (adapter->device_mode == QDF_STA_MODE ||
+		adapter->device_mode == QDF_P2P_CLIENT_MODE) &&
+	       !(WLAN_HDD_GET_CTX(adapter)->wowlan.flags &
+		 WIPHY_WOWLAN_SUPPORTS_GTK_REKEY);
+}
 
 /**
  * struct hdd_vendor_acs_chan_params - vendor acs channel parameters

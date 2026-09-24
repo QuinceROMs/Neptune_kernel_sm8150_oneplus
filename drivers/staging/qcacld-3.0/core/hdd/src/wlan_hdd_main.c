@@ -9170,7 +9170,12 @@ static int hdd_wiphy_init(struct hdd_context *hdd_ctx)
 	}
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 11, 0))
-	wiphy->wowlan = &wowlan_support_reg_init;
+	hdd_ctx->wowlan = wowlan_support_reg_init;
+	/* SM8150 WoW firmware can lose group rekeys across suspend. */
+	if (oneplus_sm8150_machine())
+		hdd_ctx->wowlan.flags &= ~(WIPHY_WOWLAN_SUPPORTS_GTK_REKEY |
+					   WIPHY_WOWLAN_GTK_REKEY_FAILURE);
+	wiphy->wowlan = &hdd_ctx->wowlan;
 #else
 	wiphy->wowlan.flags = WIPHY_WOWLAN_ANY |
 			      WIPHY_WOWLAN_MAGIC_PKT |
