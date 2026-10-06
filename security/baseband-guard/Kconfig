@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config BBG
+	bool "Baseband guard"
+	depends on SECURITY_SELINUX && BLOCK
+	help
+	  Keep root shells and root modules from overwriting partitions
+	  which the device cannot be recovered without, such as the modem,
+	  its calibration data and the boot chain. The boot image, recovery,
+	  dtbo, vbmeta, misc and the data partitions stay writable.
+
+	  Only processes in the su, ksu and magisk SELinux domains are
+	  affected, and raw SCSI commands are not filtered. If unsure,
+	  say N.
+
+config BBG_BLOCK_BOOT
+	bool "Protect the boot partitions too"
+	depends on BBG
+	help
+	  Boot images can then be flashed only from recovery or fastboot.
+
+config BBG_BLOCK_RECOVERY
+	bool "Protect the recovery partition too"
+	depends on BBG
+	help
+	  Recovery can then be flashed only from fastboot.
