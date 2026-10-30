@@ -238,9 +238,6 @@ static int rmnet_vnd_init(struct net_device *dev)
 	struct rmnet_priv *priv = netdev_priv(dev);
 	int err;
 
-#if IS_ENABLED(CONFIG_RMNET_DFC)
-	spin_lock_init(&priv->dfc.lock);
-#endif
 	priv->pcpu_stats = alloc_percpu(struct rmnet_pcpu_stats);
 	if (!priv->pcpu_stats)
 		return -ENOMEM;
@@ -251,6 +248,9 @@ static int rmnet_vnd_init(struct net_device *dev)
 		return err;
 	}
 
+#if IS_ENABLED(CONFIG_RMNET_DFC)
+	rmnet_dfc_qos_init(dev);
+#endif
 	return 0;
 }
 
@@ -258,6 +258,9 @@ static void rmnet_vnd_uninit(struct net_device *dev)
 {
 	struct rmnet_priv *priv = netdev_priv(dev);
 
+#if IS_ENABLED(CONFIG_RMNET_DFC)
+	timer_shutdown_sync(&priv->dfc.hold_timer);
+#endif
 	gro_cells_destroy(&priv->gro_cells);
 	free_percpu(priv->pcpu_stats);
 }

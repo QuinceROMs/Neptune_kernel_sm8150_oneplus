@@ -98,6 +98,58 @@ static void rmnet_dfc_update_queues(struct net_device *dev,
 	}
 }
 
+/* A lost RAT switch end or TX-on indication blocks subsequent grants. */
+static void rmnet_dfc_arm_hold(struct rmnet_dfc_qos *qos, struct rmnet_dfc_grant *grant)
+{
+	lockdep_assert_held(&qos->lock);
+	grant->hold_until = jiffies + msecs_to_jiffies(5000);
+	timer_reduce(&qos->hold_timer, grant->hold_until);
+}
+
+static void rmnet_dfc_hold_timeout(struct timer_list *timer)
+{
+	struct rmnet_dfc_qos *qos = timer_container_of(qos, timer, hold_timer);
+	unsigned long now = jiffies;
+	bool changed = false;
+	unsigned int i;
+
+	guard(spinlock_bh)(&qos->lock);
+	for (i = 0; i < ARRAY_SIZE(qos->grants); i++) {
+		struct rmnet_dfc_grant *grant = &qos->grants[i];
+
+		if (!grant->rat_switch && !grant->tx_off)
+			continue;
+
+		if (time_before(now, grant->hold_until)) {
+			timer_reduce(timer, grant->hold_until);
+			continue;
+		}
+
+		dev_info_ratelimited(&qos->dev->dev,
+				     "DFC bearer %u hold expired (RAT %d TX off %d)\n",
+				     i, grant->rat_switch, grant->tx_off);
+		/* Permit one wake-up packet, as on a TX-on indication. */
+		*grant = (struct rmnet_dfc_grant) {
+			.client = grant->client,
+			.valid = true,
+			.bytes = 1,
+		};
+		changed = true;
+	}
+	if (changed)
+		rmnet_dfc_update_queues(qos->dev, qos);
+}
+
+void rmnet_dfc_qos_init(struct net_device *dev)
+{
+	struct rmnet_priv *priv = netdev_priv(dev);
+	struct rmnet_dfc_qos *qos = &priv->dfc;
+
+	qos->dev = dev;
+	spin_lock_init(&qos->lock);
+	timer_setup(&qos->hold_timer, rmnet_dfc_hold_timeout, 0);
+}
+
 void rmnet_dfc_map_control(struct net_device *dev, bool enable)
 {
 	struct rmnet_priv *priv = netdev_priv(dev);
@@ -161,10 +213,13 @@ rmnet_dfc_set_grant(struct rmnet_priv *priv, u8 mux, u8 bearer, u8 index,
 	bool unchanged = grant->valid && !grant->bytes && grant->ack &&
 			 grant->seq == seq && grant->client == index;
 
-	if (flags & RMNET_DFC_RAT_SWITCH)
+	if (flags & RMNET_DFC_RAT_SWITCH) {
 		grant->rat_switch = !bytes;
-	else if (grant->rat_switch)
+		if (grant->rat_switch)
+			rmnet_dfc_arm_hold(qos, grant);
+	} else if (grant->rat_switch) {
 		return NULL;
+	}
 
 	if (grant->tx_off && bytes) {
 		if (grant->client == index)
@@ -259,6 +314,8 @@ void rmnet_dfc_tx_status(struct rmnet_port *port, u8 mux, u8 bearer,
 	grant = &qos->grants[bearer];
 
 	spin_lock_bh(&qos->lock);
+	if (!enabled)
+		rmnet_dfc_arm_hold(qos, grant);
 	if (grant->tx_off != !enabled) {
 		grant->client = index;
 		grant->valid = true;
