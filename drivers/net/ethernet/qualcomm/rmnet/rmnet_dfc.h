@@ -3,6 +3,7 @@
 #define _RMNET_DFC_H_
 
 #include <linux/netdevice.h>
+#include <linux/timer.h>
 
 struct rmnet_port;
 struct tcmsg;
@@ -37,6 +38,7 @@ struct rmnet_dfc_flow {
 };
 
 struct rmnet_dfc_grant {
+	unsigned long hold_until;
 	u32 bytes;
 	u32 threshold;
 	u16 seq;
@@ -50,6 +52,8 @@ struct rmnet_dfc_grant {
 };
 
 struct rmnet_dfc_qos {
+	struct net_device *dev;
+	struct timer_list hold_timer;
 	spinlock_t lock; /* Protects grants, flows and queue stop state. */
 	u32 transaction;
 	struct rmnet_dfc_flow flows[RMNET_DFC_FLOWS];
@@ -60,6 +64,7 @@ struct rmnet_dfc_qos {
 #if IS_ENABLED(CONFIG_RMNET_DFC)
 int rmnet_dfc_changelink(struct net_device *dev, struct rmnet_port *port,
 			 const struct tcmsg *cmd, struct netlink_ext_ack *extack);
+void rmnet_dfc_qos_init(struct net_device *dev);
 void rmnet_dfc_init(struct rmnet_port *port);
 void rmnet_dfc_exit(struct rmnet_port *port);
 int rmnet_wda_lookup(struct rmnet_dfc_client *client);
