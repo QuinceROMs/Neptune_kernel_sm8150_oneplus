@@ -176,17 +176,30 @@ struct fuse_backing *fuse_passthrough_open(struct file *file, int backing_id)
 	struct fuse_conn *fc = ff->fm->fc;
 	struct fuse_backing *fb = NULL;
 	struct file *backing_file;
+	int flags = file->f_flags;
 
 	if (backing_id <= 0)
 		return ERR_PTR(fuse_EIO("invalid backing_id"));
 
-	fb = fuse_backing_lookup(fc, backing_id);
+	if (fc->passthrough_v2)
+		fb = no_free_ptr(ff->args->v2_backing);
+	else
+		fb = fuse_backing_lookup(fc, backing_id);
 	if (!fb)
 		return ERR_PTR(fuse_EIO("backing not found"));
 
+	if (fc->passthrough_v2) {
+		if (file->f_mode & (FMODE_READ | FMODE_WRITE) & ~fb->file->f_mode) {
+			fuse_backing_put(fb);
+			return ERR_PTR(fuse_EIO("incompatible backing access mode"));
+		}
+		/* MediaProvider can clear O_DIRECT on its lower descriptor. */
+		flags = (flags & O_ACCMODE) |
+			(READ_ONCE(fb->file->f_flags) & ~O_ACCMODE);
+	}
+
 	/* Allocate backing file per fuse file to store fuse path */
-	backing_file = backing_file_open(file, file->f_flags,
-					 &fb->file->f_path, fb->cred);
+	backing_file = backing_file_open(file, flags, &fb->file->f_path, fb->cred);
 	if (IS_ERR(backing_file)) {
 		fuse_backing_put(fb);
 		return ERR_PTR(fuse_EIO("failed to open backing file (%ld)", PTR_ERR(backing_file)));
