@@ -40,6 +40,8 @@
 #define ADM_CMD_ADD_TOPOLOGIES		0x00010335
 #define ADM_CMD_SET_PP_PARAMS_V6	0x0001035d
 #define ADM_CMD_SET_PSPD_MTMX_STRTR_PARAMS_V5	0x00010344
+#define AUDPROC_MODULE_ID_MFC		0x00010912
+#define AUDPROC_PARAM_ID_MFC_OUTPUT_MEDIA_FORMAT	0x00010913
 #define MTMX_MODULE_ID_DEFAULT_CHMIXER	0x00010341
 #define DEFAULT_CHMIXER_PARAM_ID_COEFF	0x00010342
 #define ADM_CAL_TOKEN			BIT(31)
@@ -945,6 +947,8 @@ static int q6adm_callback(struct apr_device *adev, const struct apr_resp_pkt *da
 		switch (result->opcode) {
 		case ADM_CMD_DEVICE_OPEN_V5:
 		case ADM_CMD_DEVICE_CLOSE_V5:
+		case ADM_CMD_SET_PP_PARAMS_V5:
+		case ADM_CMD_SET_PP_PARAMS_V6:
 		case ADM_CMD_SET_PSPD_MTMX_STRTR_PARAMS_V5:
 			list_for_each_entry(copp, &adm->copps_list, node) {
 				if ((port_idx == copp->afe_port) && (copp_idx == copp->copp_idx)) {
@@ -1482,6 +1486,80 @@ struct q6adm_param_hdr_v1 {
 	u16 param_size;
 	u16 reserved;
 } __packed;
+
+struct q6adm_mfc_format {
+	__le32 rate;
+	__le16 bit_width;
+	__le16 channels;
+	__le16 channel_type[8];
+} __packed;
+
+int q6adm_swap_speaker_channels(struct q6copp *copp, unsigned int rate, bool swap)
+{
+	struct {
+		struct q6adm_calibration_params_packet cmd;
+		union {
+			struct {
+				struct q6adm_param_hdr_v1 param;
+				struct q6adm_mfc_format format;
+			} v5;
+			struct {
+				__le32 module_id;
+				__le16 instance_id;
+				__le16 reserved;
+				__le32 param_id;
+				__le32 param_size;
+				struct q6adm_mfc_format format;
+			} v6;
+		};
+	} __packed pkt = {};
+	struct q6adm_mfc_format *format;
+	struct q6adm *adm = copp->adm;
+	struct apr_hdr *hdr = &pkt.cmd.hdr;
+	int port;
+
+	if (copp->path != ADM_PATH_PLAYBACK || copp->channels != 2 ||
+	    copp->topology == NULL_COPP_TOPOLOGY)
+		return 0;
+
+	port = q6afe_get_port_id(copp->afe_port);
+	if (port < 0 || !rate)
+		return -EINVAL;
+
+	hdr->hdr_field = APR_SEQ_CMD_HDR_FIELD;
+	hdr->src_port = port;
+	hdr->dest_port = copp->id;
+	hdr->token = (copp->afe_port << 16) | copp->copp_idx;
+
+	if (READ_ONCE(adm->instance_id_supported)) {
+		hdr->opcode = ADM_CMD_SET_PP_PARAMS_V6;
+		hdr->pkt_size = sizeof(pkt.cmd) + sizeof(pkt.v6);
+		pkt.v6.module_id = cpu_to_le32(AUDPROC_MODULE_ID_MFC);
+		pkt.v6.param_id = cpu_to_le32(AUDPROC_PARAM_ID_MFC_OUTPUT_MEDIA_FORMAT);
+		pkt.v6.param_size = cpu_to_le32(sizeof(*format));
+		format = &pkt.v6.format;
+	} else {
+		hdr->opcode = ADM_CMD_SET_PP_PARAMS_V5;
+		hdr->pkt_size = sizeof(pkt.cmd) + sizeof(pkt.v5);
+		pkt.v5.param.module_id = AUDPROC_MODULE_ID_MFC;
+		pkt.v5.param.param_id = AUDPROC_PARAM_ID_MFC_OUTPUT_MEDIA_FORMAT;
+		pkt.v5.param.param_size = sizeof(*format);
+		format = &pkt.v5.format;
+	}
+	pkt.cmd.size = cpu_to_le32(hdr->pkt_size - sizeof(pkt.cmd));
+	*format = (struct q6adm_mfc_format) {
+		.rate = cpu_to_le32(rate),
+		.bit_width = cpu_to_le16(copp->bit_width),
+		.channels = cpu_to_le16(2),
+		.channel_type = {
+			cpu_to_le16(swap ? PCM_CHANNEL_FR : PCM_CHANNEL_FL),
+			cpu_to_le16(swap ? PCM_CHANNEL_FL : PCM_CHANNEL_FR),
+		},
+	};
+
+	return q6adm_apr_send_copp_pkt(adm, copp, (struct apr_pkt *)&pkt, 0);
+}
+EXPORT_SYMBOL_GPL(q6adm_swap_speaker_channels);
 
 struct q6adm_chmixer_coeff_hdr {
 	u32 index;

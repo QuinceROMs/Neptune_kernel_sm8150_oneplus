@@ -54,6 +54,7 @@ struct q6copp *q6adm_open(struct device *dev, int port_id, int path, int rate,
 			   int ec_ref_port);
 int q6adm_close(struct device *dev, struct q6copp *copp);
 int q6adm_get_copp_id(struct q6copp *copp);
+int q6adm_swap_speaker_channels(struct q6copp *copp, unsigned int rate, bool swap);
 int q6adm_matrix_map(struct device *dev, int path,
 		     struct route_payload payload_map, bool listen);
 
