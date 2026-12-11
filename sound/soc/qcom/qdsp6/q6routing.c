@@ -455,6 +455,7 @@ struct msm_routing_data {
 	struct q6adm_channel_mixer ch_mixer;
 	u8 ch_mixer_input_be[Q6ADM_CHMIXER_MAX_CHANNELS];
 	bool hifi_filter;
+	bool swap_speakers;
 	unsigned long port_mixer_state;
 };
 
@@ -2153,6 +2154,55 @@ static const char * const q6routing_chmixer_enable_names[] = {
 static SOC_ENUM_SINGLE_EXT_DECL(q6routing_chmixer_enable_enum,
 				q6routing_chmixer_enable_names);
 
+static int q6routing_swap_get(struct snd_kcontrol *control,
+			      struct snd_ctl_elem_value *value)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(control);
+	struct msm_routing_data *data = dev_get_drvdata(component->dev);
+
+	guard(mutex)(&data->lock);
+	value->value.integer.value[0] = data->swap_speakers;
+	return 0;
+}
+
+static int q6routing_swap_put(struct snd_kcontrol *control,
+			      struct snd_ctl_elem_value *value)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(control);
+	struct msm_routing_data *data = dev_get_drvdata(component->dev);
+	long swap = value->value.integer.value[0];
+	unsigned long seen = 0;
+	int i, j, rate, ret = 0;
+	bool changed;
+
+	if (swap != 0 && swap != 1)
+		return -EINVAL;
+
+	guard(mutex)(&data->lock);
+	changed = data->swap_speakers != swap;
+	data->swap_speakers = swap;
+	rate = data->port_data[QUATERNARY_MI2S_RX].sample_rate;
+
+	/* Retry repeated requests. A shared COPP needs just one command. */
+	for (i = 0; i < Q6ASM_NUM_FRONTENDS; i++) {
+		struct session_data *session = &data->sessions[SNDRV_PCM_STREAM_PLAYBACK][i];
+
+		for (j = 0; j < session->map.num_copps; j++) {
+			int idx = session->map.copp_idx[j];
+			int err;
+
+			if (session->map.port_id[j] != QUATERNARY_MI2S_RX ||
+			    __test_and_set_bit(idx, &seen))
+				continue;
+
+			err = q6adm_swap_speaker_channels(session->copps[j], rate, swap);
+			if (err)
+				ret = err;
+		}
+	}
+	return ret ?: changed;
+}
+
 static int q6routing_chmixer_enable_get(struct snd_kcontrol *control,
 					struct snd_ctl_elem_value *value)
 {
@@ -2457,6 +2507,8 @@ static int q6routing_port_mixer_put(struct snd_kcontrol *control,
 }
 
 static const struct snd_kcontrol_new q6routing_guacamole_controls[] = {
+	SOC_SINGLE_EXT("Swap channel", SND_SOC_NOPM, 0, 1, 0,
+		       q6routing_swap_get, q6routing_swap_put),
 	SOC_ENUM_EXT("SLIM7_RX ADM Channels", q6routing_slim7_channels,
 		     q6routing_slim7_channels_get, q6routing_slim7_channels_put),
 	SOC_ENUM_EXT("EC Reference Channels", q6routing_ec_ref_ch_enum,
