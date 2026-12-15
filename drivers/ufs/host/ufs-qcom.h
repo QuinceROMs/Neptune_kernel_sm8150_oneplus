@@ -6,6 +6,7 @@
 #define UFS_QCOM_H_
 
 #include <linux/msi.h>
+#include <linux/phy/phy.h>
 #include <linux/reset-controller.h>
 #include <linux/reset.h>
 #include <soc/qcom/ice.h>
@@ -313,13 +314,6 @@ static inline void ufs_qcom_deassert_reset(struct ufs_hba *hba)
 	ufshcd_readl(hba, REG_UFS_CFG1);
 }
 
-/* Host controller hardware version: major.minor.step */
-struct ufs_hw_version {
-	u16 step;
-	u16 minor;
-	u8 major;
-};
-
 struct ufs_qcom_testbus {
 	u8 select_major;
 	u8 select_minor;
@@ -345,7 +339,7 @@ struct ufs_qcom_host {
 	u32 caps;
 	void __iomem *dev_ref_clk_ctrl_mmio;
 	bool is_dev_ref_clk_enabled;
-	struct ufs_hw_version hw_ver;
+	struct phy_configure_opts_ufs hw_ver;
 
 	u32 dev_ref_clk_en_mask;
 
