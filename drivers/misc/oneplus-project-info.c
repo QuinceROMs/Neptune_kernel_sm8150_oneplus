@@ -1106,15 +1106,17 @@ static void __init project_info_init_oplus_version(struct project_info_state *st
 	proc_symlink("manifest", st->oplus_version_dir, manifest);
 }
 
-struct als_cali_node {
+struct sensor_cali_node {
 	const char *name;
 	atomic_t value;
 };
 
+static struct sensor_cali_node pressure_offset = { .name = "offset" };
+
 enum { ALS_ROW_COE };
 
 /* Zero lets the sensor HAL use its panel defaults until calibration is written. */
-static struct als_cali_node als_cali_nodes[] = {
+static struct sensor_cali_node als_cali_nodes[] = {
 	[ALS_ROW_COE] = { .name = "row_coe", .value = ATOMIC_INIT(540) },
 	{ .name = "red_max_lux" },
 	{ .name = "green_max_lux" },
@@ -1123,23 +1125,23 @@ static struct als_cali_node als_cali_nodes[] = {
 	{ .name = "cali_coe" },
 };
 
-static int als_cali_show(struct seq_file *m, void *v)
+static int sensor_cali_show(struct seq_file *m, void *v)
 {
-	struct als_cali_node *node = m->private;
+	struct sensor_cali_node *node = m->private;
 
 	seq_printf(m, "%d\n", atomic_read(&node->value));
 	return 0;
 }
 
-static int als_cali_open(struct inode *inode, struct file *file)
+static int sensor_cali_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, als_cali_show, pde_data(inode));
+	return single_open(file, sensor_cali_show, pde_data(inode));
 }
 
-static ssize_t als_cali_write(struct file *file, const char __user *buf,
-			      size_t count, loff_t *ppos)
+static ssize_t sensor_cali_write(struct file *file, const char __user *buf,
+				 size_t count, loff_t *ppos)
 {
-	struct als_cali_node *node = pde_data(file_inode(file));
+	struct sensor_cali_node *node = pde_data(file_inode(file));
 	int val;
 	int ret;
 
@@ -1151,16 +1153,28 @@ static ssize_t als_cali_write(struct file *file, const char __user *buf,
 	return count;
 }
 
-static const struct proc_ops als_cali_ops = {
-	.proc_open = als_cali_open,
+static const struct proc_ops sensor_cali_ops = {
+	.proc_open = sensor_cali_open,
 	.proc_read = seq_read,
-	.proc_write = als_cali_write,
+	.proc_write = sensor_cali_write,
 	.proc_lseek = seq_lseek,
 	.proc_release = single_release,
 };
 
-static void __init project_info_init_als_cali(struct project_info_state *st)
+static void __init sensor_cali_create(struct proc_dir_entry *dir,
+				      struct sensor_cali_node *node)
 {
+	struct proc_dir_entry *entry;
+
+	entry = proc_create_data(node->name, 0664, dir, &sensor_cali_ops, node);
+	/* The board supplies row_coe. The sensor service supplies the rest. */
+	if (entry && node != &als_cali_nodes[ALS_ROW_COE] && oneplus_sm8150_machine())
+		proc_set_user(entry, GLOBAL_ROOT_UID, KGIDT_INIT(1000));
+}
+
+static void __init project_info_init_sensor_cali(struct project_info_state *st)
+{
+	struct proc_dir_entry *pressure;
 	u32 project;
 	size_t i;
 
@@ -1172,19 +1186,18 @@ static void __init project_info_init_als_cali(struct project_info_state *st)
 	if (!st->sensor_dir)
 		return;
 
+	if (oneplus_sm8150_machine()) {
+		pressure = proc_mkdir("pressure_cali", st->sensor_dir);
+		if (pressure)
+			sensor_cali_create(pressure, &pressure_offset);
+	}
+
 	st->als_cali_dir = proc_mkdir("als_cali", st->sensor_dir);
 	if (!st->als_cali_dir)
 		return;
 
-	for (i = 0; i < ARRAY_SIZE(als_cali_nodes); i++) {
-		struct als_cali_node *node = &als_cali_nodes[i];
-		struct proc_dir_entry *entry;
-
-		entry = proc_create_data(node->name, 0664, st->als_cali_dir, &als_cali_ops, node);
-		/* The system sensor service supplies only RGBW and gain. */
-		if (entry && i != ALS_ROW_COE && oneplus_sm8150_machine())
-			proc_set_user(entry, GLOBAL_ROOT_UID, KGIDT_INIT(1000));
-	}
+	for (i = 0; i < ARRAY_SIZE(als_cali_nodes); i++)
+		sensor_cali_create(st->als_cali_dir, &als_cali_nodes[i]);
 }
 
 static void __init project_info_init_procfs(struct project_info_state *st)
@@ -1202,7 +1215,7 @@ static void __init project_info_init_procfs(struct project_info_state *st)
 	}
 
 	project_info_init_oplus_version(st);
-	project_info_init_als_cali(st);
+	project_info_init_sensor_cali(st);
 }
 
 static int __init oneplus_project_info_init(void)
