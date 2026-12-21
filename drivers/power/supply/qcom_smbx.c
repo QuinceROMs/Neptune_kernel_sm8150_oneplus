@@ -640,7 +640,8 @@ static const struct smb5_battery_limits hotdogb_limits = {
 
 static const struct smb5_battery_limits *smb5_board_limits(void)
 {
-	if (of_machine_is_compatible("oneplus,hotdog"))
+	if (of_machine_is_compatible("oneplus,hotdog") ||
+	    of_machine_is_compatible("oneplus,hotdogg"))
 		return &hotdog_limits;
 	if (of_machine_is_compatible("oneplus,hotdogb"))
 		return &hotdogb_limits;

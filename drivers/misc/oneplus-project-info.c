@@ -710,6 +710,10 @@ static const char *project_info_touch_model(void)
 
 static const char *project_info_fingerprint_model(void)
 {
+	for_each_compatible_node_scoped(np, NULL, "goodix,gf9608")
+		if (of_device_is_available(np))
+			return "goodix9608";
+
 	for_each_compatible_node_scoped(np, NULL, "goodix,gf9558")
 		if (of_device_is_available(np))
 			return "goodix9558";
@@ -1160,7 +1164,8 @@ static void __init project_info_init_als_cali(struct project_info_state *st)
 	u32 project;
 	size_t i;
 
-	if (!of_property_read_u32(of_root, "oplus,dtsi_no", &project) && project == 19863)
+	if (!of_property_read_u32(of_root, "oplus,dtsi_no", &project) &&
+	    (project == 19861 || project == 19863))
 		atomic_set(&als_cali_nodes[ALS_ROW_COE].value, 110);
 
 	st->sensor_dir = proc_mkdir("sensor", NULL);
