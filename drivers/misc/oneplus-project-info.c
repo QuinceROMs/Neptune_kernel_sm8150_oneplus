@@ -710,6 +710,15 @@ static const char *project_info_touch_model(void)
 	return oneplus_sm8150_has_s3706() ? "S3706" : "SY761";
 }
 
+static const char *project_info_fingerprint_model(void)
+{
+	for_each_compatible_node_scoped(np, NULL, "goodix,gf9558")
+		if (of_device_is_available(np))
+			return "goodix9558";
+
+	return "goodix9508";
+}
+
 #define PROJECT_INFO_COMP_STATIC(_name, _ver, _manu)			\
 static ssize_t comp_##_name##_show(struct kobject *kobj,		\
 				   struct kobj_attribute *attr,		\
@@ -734,7 +743,7 @@ PROJECT_INFO_COMP_STATIC(g_sensor, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(m_sensor, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(gyro, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(backlight, "SAMSUNG", "SAMSUNG");
-PROJECT_INFO_COMP_STATIC(fingerprints, "goodix9508", "goodix");
+PROJECT_INFO_COMP_STATIC(fingerprints, project_info_fingerprint_model(), "goodix");
 PROJECT_INFO_COMP_STATIC(touch_key, project_info_touch_model(), project_info_touch_model());
 PROJECT_INFO_COMP_STATIC(nfc, "NQ330", "NXP");
 PROJECT_INFO_COMP_STATIC(fast_charge, "N/A", "ONEPLUS");
