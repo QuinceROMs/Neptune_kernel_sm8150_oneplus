@@ -514,7 +514,7 @@ static const struct aw_haptic_dts_info guacamole_haptics = {
 	.f0_pre = 1700,
 	.f0_coeff = 260,
 	.f0_cali_percent = 7,
-	.cont_drv_lvl = 97,
+	.cont_drv_lvl = 60,
 	.f0_trace_parameter = { 0x05, 0x03, 0x02, 0x0f },
 	.bemf_config = { 0x10, 0x08, 0x03, 0xf8 },
 	.bstdbg = { 0x30, 0xeb, 0xd4 },
@@ -557,7 +557,7 @@ static void aw8697_calibrate(struct aw_haptic *haptic)
 	}
 
 	trim = DIV_ROUND_CLOSEST(10000 * ((int)haptic->f0 - (int)nominal),
-				 (int)nominal * AW_OSC_CALI_ACCURACY);
+				 (int)haptic->f0 * AW_F0_TRIM_STEP);
 	haptic->f0_cali_data = trim & 0x3f;
 	haptic->func->upload_lra(haptic, AW_F0_CALI_LRA);
 stop:
