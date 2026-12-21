@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+/dts-v1/;
+
+#include "sm8150-oneplus-7t-series.dtsi"
+
+/ {
+	model = "OnePlus 7T Pro 5G McLaren";
+	compatible = "oneplus,hotdogg", "oneplus,sm8150", "qcom,sm8150p", "qcom,sm8150";
+	oplus,dtsi_no = <19861>;
+
+	reserved-memory {
+		memory@9fff7000 {
+			reg = <0 0x9fff7000 0 0x9000>;
+			no-map;
+		};
+	};
+};
+
+#include "sm8150-oneplus-7t-pro-battery.dtsi"
+
+&{/alert-slider} {
+	slider-gpios = <&tlmm 61 GPIO_ACTIVE_LOW>,
+		       <&tlmm 134 GPIO_ACTIVE_LOW>,
+		       <&tlmm 27 GPIO_ACTIVE_LOW>;
+};
+
+&alert_slider_state {
+	pins = "gpio61", "gpio134", "gpio27";
+};
+
+&goodix_fp {
+	compatible = "goodix,gf9608";
+};
+
+/* The SDX55 variant leaves a smaller local modem region before Venus. */
+&mpss_mem {
+	reg = <0 0x8dc00000 0 0x3200000>;
+};
+
+&venus_mem {
+	reg = <0 0x90e00000 0 0x500000>;
+};
+
+&slpi_mem {
+	reg = <0 0x91300000 0 0x1500000>;
+};
+
+&ipa_fw_mem {
+	reg = <0 0x92800000 0 0x10000>;
+};
+
+&ipa_gsi_mem {
+	reg = <0 0x92810000 0 0xa000>;
+};
+
+&gpu_mem {
+	reg = <0 0x9281a000 0 0x2000>;
+};
+
+&spss_mem {
+	reg = <0 0x92900000 0 0x100000>;
+};
+
+&cdsp_mem {
+	reg = <0 0x92a00000 0 0x1400000>;
+};
+
+&pcie1 {
+	/delete-property/ enable-gpio;
+	perst-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
+	status = "okay";
+};
+
+&pcie1_phy {
+	vdda-phy-supply = <&vreg_l5a_0p875>;
+	vdda-pll-supply = <&vreg_l3c_1p2>;
+	status = "okay";
+};

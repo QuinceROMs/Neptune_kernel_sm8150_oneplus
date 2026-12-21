@@ -11,10 +11,12 @@ always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-guacamole.dtbo sm8150-oneplus-guaca
 ifeq ($(ONEPLUS_7T_DTB),y)
 dtb-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865.dtb \
 			  sm8150-oneplus-op7t-19801.dtb \
-			  sm8150-oneplus-op7t-19863.dtb
+			  sm8150-oneplus-op7t-19863.dtb \
+			  sm8150-oneplus-op7t-pro-19861.dtb
 DTC_FLAGS_sm8150-oneplus-op7t-18865 += -@
 DTC_FLAGS_sm8150-oneplus-op7t-19801 += -@
 DTC_FLAGS_sm8150-oneplus-op7t-19863 += -@
+DTC_FLAGS_sm8150-oneplus-op7t-pro-19861 += -@
 always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865-evt-second.dtbo \
 			     sm8150-oneplus-op7t-18865-evt.dtbo \
 			     sm8150-oneplus-op7t-18865-t0.dtbo \
