@@ -4917,6 +4917,68 @@ static u32 oplus_read_dimlayer_bl_en(void)
 	return READ_ONCE(ctx->dc_mode);
 }
 
+/* get_modes runs under DRM locks also acquired by a fingerprint request. */
+static DEFINE_MUTEX(oplus_fod_lock);
+static struct drm_connector *oplus_fod_connector;
+
+int samsung_oneplus_register_fod(struct drm_connector *connector,
+				 const struct msm_dpu_fingerprint_panel_ops *ops, void *data)
+{
+	int ret;
+
+	guard(mutex)(&oplus_fod_lock);
+	if (oplus_fod_connector)
+		return -EBUSY;
+
+	ret = msm_dpu_register_fingerprint_panel(connector, ops, data);
+	if (ret)
+		return ret;
+
+	oplus_fod_connector = connector;
+	return 0;
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_register_fod);
+
+void samsung_oneplus_unregister_fod(struct drm_connector *connector)
+{
+	guard(mutex)(&oplus_fod_lock);
+	if (oplus_fod_connector != connector)
+		return;
+
+	oplus_fod_connector = NULL;
+	msm_dpu_unregister_fingerprint_panel(connector);
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_unregister_fod);
+
+static int oplus_panel_fod_request(enum msm_dpu_fingerprint_request req, bool enable)
+{
+	struct drm_connector *connector;
+	struct drm_device *dev;
+	int ret;
+
+	scoped_guard(mutex, &oplus_fod_lock) {
+		connector = oplus_fod_connector;
+		if (!connector)
+			return -ENODEV;
+
+		dev = connector->dev;
+		drm_dev_get(dev);
+		drm_connector_get(connector);
+	}
+
+	if (enable && req == MSM_DPU_FINGERPRINT_DIM) {
+		enum msm_dpu_panel_power_state state = samsung_oneplus_panel_get_power_state();
+
+		if (state == MSM_DPU_PANEL_DOZE_LP1 || state == MSM_DPU_PANEL_DOZE_LP2)
+			req = MSM_DPU_FINGERPRINT_DIM_DOZE;
+	}
+
+	ret = msm_dpu_set_fingerprint_request(connector, req, enable);
+	drm_connector_put(connector);
+	drm_dev_put(dev);
+	return ret;
+}
+
 static int oplus_apply_dimlayer_hbm(u32 val)
 {
 	struct samsung_oneplus_dsc *ctx;
@@ -4929,7 +4991,7 @@ static int oplus_apply_dimlayer_hbm(u32 val)
 	oplus_state.dimlayer_hbm = !!val;
 	ctx = oplus_active_ctx;
 	if (!ctx)
-		return 0;
+		return oplus_panel_fod_request(MSM_DPU_FINGERPRINT_DIM, !!val);
 
 	connector = oplus_get_connector_ref(ctx, &drm_dev);
 	if (!connector)
@@ -4971,7 +5033,7 @@ static int oplus_apply_fp_press(u32 val)
 	oplus_state.fp_press = !!val;
 	ctx = oplus_active_ctx;
 	if (!ctx)
-		return 0;
+		return oplus_panel_fod_request(MSM_DPU_FINGERPRINT_PRESS, !!val);
 
 	connector = oplus_get_connector_ref(ctx, &drm_dev);
 	if (!connector)

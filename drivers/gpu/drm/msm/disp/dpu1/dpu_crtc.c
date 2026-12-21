@@ -1771,26 +1771,18 @@ void dpu_crtc_commit_kickoff(struct drm_crtc *crtc)
 
 		dpu_vbif_clear_errors(dpu_kms);
 
-		if (dpu_kms->panel_connector && dpu_kms->panel_ops &&
-		    dpu_kms->panel_ops->lp_mode_changed) {
-			struct drm_connector *panel_conn;
-			const struct msm_dpu_panel_ops *panel_ops;
-			void *panel_data;
-			enum msm_dpu_panel_power_state pwr;
+		/* Keep the panel and callback data alive through the LP transition. */
+		scoped_guard(mutex, &dpu_kms->fingerprint_lock) {
+			struct drm_connector *panel_conn = dpu_kms->panel_connector;
+			const struct msm_dpu_panel_ops *ops = dpu_kms->panel_ops;
 
-			scoped_guard(mutex, &dpu_kms->fingerprint_lock) {
-				panel_conn = dpu_kms->panel_connector;
-				panel_ops = dpu_kms->panel_ops;
-				panel_data = dpu_kms->panel_data;
-			}
 			if (panel_conn && panel_conn->state &&
-			    panel_conn->state->crtc == crtc &&
-			    panel_ops && panel_ops->lp_mode_changed) {
+			    panel_conn->state->crtc == crtc && ops && ops->lp_mode_changed) {
 				enum drm_connector_legacy_lp_mode lp_mode;
 
 				lp_mode = panel_conn->state->legacy_lp_mode;
-				pwr = dpu_crtc_legacy_lp_to_panel_power(lp_mode);
-				panel_ops->lp_mode_changed(panel_data, pwr);
+				ops->lp_mode_changed(dpu_kms->panel_data,
+						     dpu_crtc_legacy_lp_to_panel_power(lp_mode));
 			}
 		}
 

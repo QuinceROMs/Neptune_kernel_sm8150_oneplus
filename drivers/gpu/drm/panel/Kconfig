@@ -997,14 +997,13 @@ config DRM_PANEL_SAMSUNG_ONEPLUS_DC_DIMMING
 	  brightness controls for always-on and fingerprint modes.
 
 config DRM_PANEL_SAMSUNG_ONEPLUS_FOD
-	bool "OnePlus 7 Pro optical fingerprint display control"
+	bool "OnePlus 7 series optical fingerprint display control"
 	depends on DRM_PANEL_SAMSUNG_ONEPLUS_DSC=y && DRM_MSM=y && DRM_MSM_DPU
 	depends on INPUT_GOODIX_GF9508
 	help
-	  Enable the normal-screen optical fingerprint display sequence and the
-	  vendor connector attributes that request it on the OnePlus 7 Pro.
-	  A matching Guacamole MSM DPU connector supplies the dim layer and
-	  confirms a normal-screen pressed overlay with its frame interrupt.
+	  Enable optical fingerprint illumination on OnePlus 7 series panels.
+	  The MSM DPU supplies the dim layer and confirms the pressed overlay
+	  after the display transfer completes.
 
 config DRM_PANEL_SAMSUNG_ONEPLUS_GAMMA
 	bool "OnePlus 7 Pro panel refresh gamma calibration"
