@@ -1100,6 +1100,7 @@ properties:
           - enum:
               - oneplus,hotdog
               - oneplus,hotdogb
+              - oneplus,hotdogg
           - const: oneplus,sm8150
           - const: qcom,sm8150p
           - const: qcom,sm8150
@@ -1274,7 +1275,7 @@ properties:
   oplus,dtsi_no:
     $ref: /schemas/types.yaml#/definitions/uint32
     description: Hardware project selected by the OxygenOS bootloader.
-    enum: [18821, 18857, 18865, 19801, 19863]
+    enum: [18821, 18857, 18865, 19801, 19861, 19863]
 
   oplus,pcb_range:
     $ref: /schemas/types.yaml#/definitions/uint32-array
