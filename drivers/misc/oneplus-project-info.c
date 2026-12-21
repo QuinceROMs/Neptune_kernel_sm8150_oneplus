@@ -63,8 +63,6 @@
 #define DEFAULT_DDR_MANUFACTURE_ID	1
 #define DEFAULT_DDR_ROW			16
 #define DEFAULT_DDR_COLUMN		10
-#define ALS_CALI_DEFAULT_VALUE		1000
-#define ALS_CALI_ROW_COE		540
 
 struct smem_project_info {
 	char project_name[8];
@@ -1109,13 +1107,16 @@ struct als_cali_node {
 	atomic_t value;
 };
 
+enum { ALS_ROW_COE };
+
+/* Zero lets the sensor HAL use its panel defaults until calibration is written. */
 static struct als_cali_node als_cali_nodes[] = {
-	{ .name = "red_max_lux", .value = ATOMIC_INIT(ALS_CALI_DEFAULT_VALUE) },
-	{ .name = "green_max_lux", .value = ATOMIC_INIT(ALS_CALI_DEFAULT_VALUE) },
-	{ .name = "blue_max_lux", .value = ATOMIC_INIT(ALS_CALI_DEFAULT_VALUE) },
-	{ .name = "white_max_lux", .value = ATOMIC_INIT(ALS_CALI_DEFAULT_VALUE) },
-	{ .name = "row_coe", .value = ATOMIC_INIT(ALS_CALI_ROW_COE) },
-	{ .name = "cali_coe", .value = ATOMIC_INIT(ALS_CALI_DEFAULT_VALUE) },
+	[ALS_ROW_COE] = { .name = "row_coe", .value = ATOMIC_INIT(540) },
+	{ .name = "red_max_lux" },
+	{ .name = "green_max_lux" },
+	{ .name = "blue_max_lux" },
+	{ .name = "white_max_lux" },
+	{ .name = "cali_coe" },
 };
 
 static int als_cali_show(struct seq_file *m, void *v)
@@ -1156,7 +1157,11 @@ static const struct proc_ops als_cali_ops = {
 
 static void __init project_info_init_als_cali(struct project_info_state *st)
 {
+	u32 project;
 	size_t i;
+
+	if (!of_property_read_u32(of_root, "oplus,dtsi_no", &project) && project == 19863)
+		atomic_set(&als_cali_nodes[ALS_ROW_COE].value, 110);
 
 	st->sensor_dir = proc_mkdir("sensor", NULL);
 	if (!st->sensor_dir)
