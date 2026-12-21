@@ -168,7 +168,8 @@ config MXM1120
 	select REGMAP_I2C
 	help
 	  Say yes here to build support for the MagnaChip MXM1120
-	  single-axis Hall effect magnetic position sensor.
+	  single-axis Hall effect magnetic position sensor. On the OnePlus
+	  7T, also handle the alternate IST8801 slider sensors.
 
 	  To compile this driver as a module, choose M here: the module
 	  will be called mxm1120.

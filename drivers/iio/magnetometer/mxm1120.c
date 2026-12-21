@@ -9,6 +9,7 @@
 #include <linux/i2c.h>
 #include <linux/iio/consumer.h>
 #include <linux/iio/iio.h>
+#include <linux/iopoll.h>
 #include <linux/iio/magnetometer/mxm1120.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -16,6 +17,7 @@
 #include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
+#include <linux/unaligned.h>
 
 #define MXM1120_REG_PERSINT		0x00
 #define MXM1120_REG_INTSRS		0x01
@@ -44,6 +46,17 @@
 #define MXM1120_OPF_80HZ_10BIT_ACTIVE	0x41
 #define MXM1120_AUTOSUSPEND_MS		200
 
+/* Alternate OnePlus 7T slider, sharing the window and sample registers. */
+#define IST8801_DID_VALUE		0x81
+#define IST8801_REG_CNTL2		0x0d
+#define IST8801_REG_ACTION		0x20
+#define IST8801_REG_IFCNTL		0x40
+#define IST8801_REG_OSRCNTL		0x6c
+#define IST8801_REG_TSTCNTL		0x76
+#define IST8801_OPF_20HZ		0x70
+#define IST8801_PERSINT_COUNT_2		0x20
+#define IST8801_GAIN_2X_10BIT		0x2c
+
 struct mxm1120_data {
 	struct device *dev;
 	struct regmap *regmap;
@@ -52,12 +65,19 @@ struct mxm1120_data {
 	unsigned int num_supplies;
 	bool powered;
 	bool window;
+	bool ist8801;
 };
 
 static const struct regmap_config mxm1120_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
 	.max_register = MXM1120_REG_HSH,
+};
+
+static const struct regmap_config ist8801_regmap_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = IST8801_REG_TSTCNTL,
 };
 
 static const struct iio_chan_spec mxm1120_channels[] = {
@@ -67,28 +87,31 @@ static const struct iio_chan_spec mxm1120_channels[] = {
 	},
 };
 
-static int mxm1120_read_measurement(struct mxm1120_data *data, int *value)
+static int ist8801_read_sample(struct regmap *map, int *value)
+{
+	u8 raw[3];
+	int err, ret;
+
+	ret = read_poll_timeout(regmap_bulk_read, err, err || (raw[0] & (BIT(0) | BIT(2))),
+				1000, 100000, false, map, MXM1120_REG_ST1, raw, sizeof(raw));
+	if (ret || err)
+		return ret ?: err;
+
+	*value = (s16)get_unaligned_le16(raw + 1);
+	return 0;
+}
+
+static int mxm1120_read_sample(struct regmap *map, int *value)
 {
 	unsigned int status;
 	u8 sample[2];
 	int ret;
 
-	ret = pm_runtime_resume_and_get(data->dev);
+	ret = regmap_read_poll_timeout(map, MXM1120_REG_ST1, status,
+				       status & MXM1120_ST1_DRDY, 1000, 25000);
 	if (ret)
 		return ret;
-
-	scoped_guard(mutex, &data->lock) {
-		ret = regmap_read_poll_timeout(data->regmap, MXM1120_REG_ST1,
-					       status, status & MXM1120_ST1_DRDY,
-					       1000, 25000);
-		if (!ret)
-			ret = regmap_bulk_read(data->regmap, MXM1120_REG_HSL,
-					       sample, sizeof(sample));
-	}
-
-	pm_runtime_mark_last_busy(data->dev);
-	pm_runtime_put_autosuspend(data->dev);
-
+	ret = regmap_bulk_read(map, MXM1120_REG_HSL, sample, sizeof(sample));
 	if (ret)
 		return ret;
 
@@ -97,6 +120,26 @@ static int mxm1120_read_measurement(struct mxm1120_data *data, int *value)
 		*value -= 0x200;
 
 	return 0;
+}
+
+static int mxm1120_read_measurement(struct mxm1120_data *data, int *value)
+{
+	int ret;
+
+	ret = pm_runtime_resume_and_get(data->dev);
+	if (ret)
+		return ret;
+
+	scoped_guard(mutex, &data->lock) {
+		if (data->ist8801)
+			ret = ist8801_read_sample(data->regmap, value);
+		else
+			ret = mxm1120_read_sample(data->regmap, value);
+	}
+
+	pm_runtime_mark_last_busy(data->dev);
+	pm_runtime_put_autosuspend(data->dev);
+	return ret;
 }
 
 static int mxm1120_read_raw(struct iio_dev *indio_dev,
@@ -120,9 +163,38 @@ static const struct iio_info mxm1120_info = {
 	.read_raw = mxm1120_read_raw,
 };
 
+static int ist8801_configure(struct regmap *map)
+{
+	/* OnePlus 40 mT profile keeps factory gain and selects a 10-bit ADC. */
+	static const struct reg_sequence init[] = {
+		{ IST8801_REG_TSTCNTL, 0x04 },
+		{ IST8801_REG_OSRCNTL, 0x05 },
+		{ MXM1120_REG_PERSINT, IST8801_PERSINT_COUNT_2 },
+		{ MXM1120_REG_INTSRS, 0 },
+		{ IST8801_REG_ACTION, 0, 5000 },
+		{ MXM1120_REG_OPF, 0 },
+	};
+	int ret;
+
+	ret = regmap_multi_reg_write(map, init, ARRAY_SIZE(init));
+	if (ret)
+		return ret;
+	ret = regmap_set_bits(map, IST8801_REG_IFCNTL, BIT(2));
+	if (ret)
+		return ret;
+	ret = regmap_write(map, IST8801_REG_CNTL2, IST8801_GAIN_2X_10BIT);
+	if (ret)
+		return ret;
+
+	return regmap_write(map, MXM1120_REG_OPF, IST8801_OPF_20HZ);
+}
+
 static int mxm1120_configure(struct mxm1120_data *data)
 {
 	int ret;
+
+	if (data->ist8801)
+		return ist8801_configure(data->regmap);
 
 	ret = regmap_write(data->regmap, MXM1120_REG_PERSINT,
 			   MXM1120_PERSINT_COUNT_4);
@@ -144,7 +216,10 @@ static void mxm1120_put_window(void *priv)
 	struct mxm1120_data *data = priv;
 
 	scoped_guard(mutex, &data->lock) {
-		mxm1120_configure(data);
+		if (data->ist8801)
+			regmap_write(data->regmap, MXM1120_REG_INTSRS, 0);
+		else
+			mxm1120_configure(data);
 		data->window = false;
 	}
 
@@ -205,14 +280,20 @@ int devm_mxm1120_get_window_irq(struct device *dev, struct iio_channel *chan)
 	if (ret)
 		return ret;
 
-	/* Allow one conversion at 80 Hz after the sensitivity change. */
-	usleep_range(13000, 14000);
+	/* Allow one conversion at 20 or 80 Hz. */
+	if (data->ist8801)
+		msleep(51);
+	else
+		usleep_range(13000, 14000);
 	return irq;
 }
 EXPORT_SYMBOL_GPL(devm_mxm1120_get_window_irq);
 
-static u8 mxm1120_threshold_msb(int value)
+static u8 mxm1120_threshold_msb(struct mxm1120_data *data, int value)
 {
+	if (data->ist8801)
+		return (u16)value >> 8;
+
 	/* Bits 9:8 of the signed ten-bit sample occupy bits 7:6. */
 	return (value & GENMASK(9, 8)) >> 2;
 }
@@ -240,13 +321,15 @@ int mxm1120_set_window(struct iio_channel *chan, int low, int high)
 	if (!data->window)
 		return -EINVAL;
 
-	ret = regmap_write(data->regmap, MXM1120_REG_HTHH, mxm1120_threshold_msb(high));
+	ret = regmap_write(data->regmap, MXM1120_REG_HTHH,
+			   mxm1120_threshold_msb(data, high));
 	if (ret)
 		return ret;
 	ret = regmap_write(data->regmap, MXM1120_REG_HTHL, high & 0xff);
 	if (ret)
 		return ret;
-	ret = regmap_write(data->regmap, MXM1120_REG_LTHH, mxm1120_threshold_msb(low));
+	ret = regmap_write(data->regmap, MXM1120_REG_LTHH,
+			   mxm1120_threshold_msb(data, low));
 	if (ret)
 		return ret;
 	ret = regmap_write(data->regmap, MXM1120_REG_LTHL, low & 0xff);
@@ -257,10 +340,64 @@ int mxm1120_set_window(struct iio_channel *chan, int low, int high)
 	if (ret)
 		return ret;
 
+	if (data->ist8801) {
+		ret = regmap_write(data->regmap, MXM1120_REG_PERSINT,
+				   IST8801_PERSINT_COUNT_2 | MXM1120_PERSINT_CLEAR);
+		if (ret)
+			return ret;
+		return regmap_write(data->regmap, MXM1120_REG_PERSINT,
+				    IST8801_PERSINT_COUNT_2);
+	}
+
 	return regmap_write(data->regmap, MXM1120_REG_PERSINT,
 			    MXM1120_PERSINT_COUNT_15 | MXM1120_PERSINT_CLEAR);
 }
 EXPORT_SYMBOL_GPL(mxm1120_set_window);
+
+static int mxm1120_select_sensor(struct i2c_client *client, struct mxm1120_data *data)
+{
+	struct device *dev = &client->dev;
+	struct i2c_client *alt;
+	struct regmap *map;
+	unsigned int id;
+	u32 addr[2];
+	int ret;
+
+	if (device_property_match_string(dev, "reg-names", "ist8801") != 1)
+		return 0;
+
+	ret = device_property_read_u32_array(dev, "reg", addr, ARRAY_SIZE(addr));
+	if (ret)
+		return ret;
+	if (addr[0] != client->addr || (addr[0] != 0x0c && addr[0] != 0x0d) ||
+	    addr[1] != addr[0] + 0x0c)
+		return -EINVAL;
+
+	/* Only an address NACK permits trying the alternate part. */
+	msleep(20);
+	ret = regmap_read(data->regmap, MXM1120_REG_DID, &id);
+	if (!ret)
+		return id == MXM1120_DID_VALUE ? 0 : -ENODEV;
+	if (ret != -ENXIO)
+		return ret;
+
+	alt = devm_i2c_new_dummy_device(dev, client->adapter, addr[1]);
+	if (IS_ERR(alt))
+		return PTR_ERR(alt);
+	map = devm_regmap_init_i2c(alt, &ist8801_regmap_config);
+	if (IS_ERR(map))
+		return PTR_ERR(map);
+
+	ret = regmap_read(map, MXM1120_REG_DID, &id);
+	if (ret)
+		return ret;
+	if (id != IST8801_DID_VALUE)
+		return -ENODEV;
+
+	data->regmap = map;
+	data->ist8801 = true;
+	return 0;
+}
 
 static int mxm1120_chip_init(struct device *dev, struct mxm1120_data *data)
 {
@@ -272,13 +409,16 @@ static int mxm1120_chip_init(struct device *dev, struct mxm1120_data *data)
 	if (ret)
 		return ret;
 
-	usleep_range(5000, 6000);
+	if (data->ist8801)
+		msleep(20);
+	else
+		usleep_range(5000, 6000);
 
 	ret = regmap_read(data->regmap, MXM1120_REG_DID, &id);
 	if (ret)
 		return ret;
 
-	if (id != MXM1120_DID_VALUE)
+	if (id != (data->ist8801 ? IST8801_DID_VALUE : MXM1120_DID_VALUE))
 		return dev_err_probe(dev, -ENODEV,
 				     "unexpected device ID 0x%02x\n", id);
 
@@ -297,7 +437,10 @@ static int mxm1120_power_on(struct mxm1120_data *data)
 		return ret;
 
 	data->powered = true;
-	usleep_range(5000, 6000);
+	if (data->ist8801)
+		msleep(20);
+	else
+		usleep_range(5000, 6000);
 	return 0;
 }
 
@@ -388,6 +531,12 @@ static int mxm1120_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to enable supplies\n");
 
+	ret = mxm1120_select_sensor(client, data);
+	if (ret) {
+		regulator_bulk_disable(data->num_supplies, data->supplies);
+		return dev_err_probe(dev, ret, "failed to identify slider sensor\n");
+	}
+
 	ret = devm_add_action_or_reset(dev, mxm1120_power_down, data);
 	if (ret)
 		return ret;
@@ -404,7 +553,7 @@ static int mxm1120_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	indio_dev->name = "mxm1120";
+	indio_dev->name = data->ist8801 ? "ist8801" : "mxm1120";
 	indio_dev->modes = INDIO_DIRECT_MODE;
 	indio_dev->info = &mxm1120_info;
 	indio_dev->channels = mxm1120_channels;
@@ -446,5 +595,5 @@ static struct i2c_driver mxm1120_driver = {
 module_i2c_driver(mxm1120_driver);
 
 MODULE_AUTHOR("Robin Snyders <robin@snyders.xyz>");
-MODULE_DESCRIPTION("MagnaChip MXM1120 Hall effect sensor driver");
+MODULE_DESCRIPTION("MXM1120 Hall sensor with OnePlus 7T IST8801 support");
 MODULE_LICENSE("GPL");
