@@ -3479,6 +3479,8 @@ EXPORT_SYMBOL_GPL(qcom_smb5_read_live_battery_current);
 #define PM8150B_FG_ALG_ACTIVE		BIT(3)
 #define PM8150B_FG_ADC_RT_STS		0x4210
 #define PM8150B_FG_BATT_MISSING		BIT(0)
+#define PM8150B_FG_BIAS_READY		BIT(0)
+#define PM8150B_FG_BIAS_MAX		0x70e4
 #define PM8150B_FG_MEM_RT_STS		0x4310
 #define PM8150B_FG_DMA_GRANTED		BIT(3)
 #define PM8150B_FG_MEM_ARB		0x4340
@@ -3515,6 +3517,17 @@ struct pm8150b_fg_sample {
 	__le16 rslow;
 	__le16 ocv;
 };
+
+static const struct qcom_spmi_pmic *smb5_fg_pmic(struct device *dev)
+{
+	const struct qcom_spmi_pmic *pmic = qcom_pmic_get(dev);
+
+	if (IS_ERR(pmic) || pmic->subtype != PM8150B_SUBTYPE ||
+	    (pmic->major != 1 && pmic->major != 2))
+		return NULL;
+
+	return pmic;
+}
 
 static int pm8150b_fg_ready(struct regmap *map)
 {
@@ -3696,9 +3709,8 @@ static int smb5_register_fg_telemetry(struct smb_chip *chip)
 	if (!device_property_present(dev, "qcom,fg-profile-prefix"))
 		return 0;
 
-	pmic = qcom_pmic_get(dev);
-	if (IS_ERR(pmic) || pmic->subtype != PM8150B_SUBTYPE ||
-	    (pmic->major != 1 && pmic->major != 2))
+	pmic = smb5_fg_pmic(dev);
+	if (!pmic)
 		return 0;
 	ret = device_property_count_u8(dev, "qcom,fg-profile-prefix");
 	if (ret < 0)
@@ -4964,17 +4976,92 @@ static int smb5_get_bms_property(struct power_supply *psy,
 	return power_supply_get_property(chip->fuel_gauge, prop, val);
 }
 
+static int smb5_bms_resistance_id(struct smb_chip *chip)
+{
+	static const struct {
+		u16 status;
+		u16 kohms;
+	} bias[] = {
+		{ 0x4265, 400 },
+		{ 0x426d, 100 },
+		{ 0x4275, 30 },
+	};
+	int best = 0, pullup = 0, distance = INT_MAX;
+	unsigned int status;
+	int i, ret;
+
+	if (!smb5_fg_pmic(chip->dev))
+		return -ENODEV;
+	ret = pm8150b_fg_ready(chip->regmap);
+	if (ret)
+		return ret;
+
+	/* Gen4 RRADC uses the ready bias closest to half scale. */
+	for (i = 0; i < ARRAY_SIZE(bias); i++) {
+		int code, delta;
+		__le16 raw;
+
+		ret = regmap_read(chip->regmap, bias[i].status, &status);
+		if (ret)
+			return ret;
+		if (!(status & PM8150B_FG_BIAS_READY))
+			continue;
+		ret = regmap_bulk_read(chip->regmap, bias[i].status + 1, &raw, sizeof(raw));
+		if (ret)
+			return ret;
+		code = le16_to_cpu(raw);
+		if (!code || code >= PM8150B_FG_BIAS_MAX)
+			continue;
+		delta = abs(code - PM8150B_FG_BIAS_MAX / 2);
+		if (delta < distance) {
+			best = code;
+			pullup = bias[i].kohms;
+			distance = delta;
+		}
+	}
+	if (!best)
+		return -ENODATA;
+
+	/* The original gauge reports ohms in steps of 100. */
+	ret = pullup * best * 10 / (PM8150B_FG_BIAS_MAX - best);
+	if (ret > INT_MAX / 100)
+		return -ERANGE;
+	return ret * 100;
+}
+
+static ssize_t resistance_id_show(struct device *dev,
+				  struct device_attribute *attr, char *buf)
+{
+	struct smb_chip *chip = power_supply_get_drvdata(to_power_supply(dev));
+	int ohms = smb5_bms_resistance_id(chip);
+
+	if (ohms < 0)
+		return ohms;
+	return sysfs_emit(buf, "%d\n", ohms);
+}
+static DEVICE_ATTR_RO(resistance_id);
+
 static ssize_t battery_type_show(struct device *dev,
 				 struct device_attribute *attr, char *buf)
 {
 	struct smb_chip *chip = power_supply_get_drvdata(to_power_supply(dev));
+	int ohms = smb5_bms_resistance_id(chip);
 
-	return sysfs_emit(buf, "%s\n", chip->batt_limits->battery_type);
+	if (ohms < 0)
+		return ohms;
+
+	/* All six OnePlus boards use a 15% tolerance in whole kOhms. */
+	if (abs(ohms / 1000 - 107) <= 107 * 15 / 100)
+		return sysfs_emit(buf, "alium_860_89032_0000_3600mah_sept24th2018\n");
+	if (abs(ohms / 1000 - 200) <= 200 * 15 / 100)
+		return sysfs_emit(buf, "%s\n", chip->batt_limits->battery_type);
+	return sysfs_emit(buf, "Unknown Battery\n");
 }
 static DEVICE_ATTR_RO(battery_type);
 
 static struct attribute *smb5_guacamole_bms_attrs[] = {
 	&dev_attr_battery_type.attr,
+	&dev_attr_resistance_id.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(smb5_guacamole_bms);
