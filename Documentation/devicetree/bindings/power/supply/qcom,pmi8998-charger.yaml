@@ -80,6 +80,12 @@ properties:
           - const: skin-therm
           - const: die-temp
 
+  input-current-limit-microamp:
+    description: Maximum USB input current supported by the OnePlus board.
+    minimum: 500000
+    maximum: 5000000
+    multipleOf: 50000
+
   monitored-battery: true
 
   oneplus,charge-temperature-table:
@@ -161,6 +167,8 @@ properties:
     description: USB Type-C power supply reporting PD status for SMB5.
 
 dependencies:
+  input-current-limit-microamp:
+    - oneplus,charge-temperature-table
   oneplus,charge-temperature-table:
     - oneplus,charge-voltage-table
     - monitored-battery
