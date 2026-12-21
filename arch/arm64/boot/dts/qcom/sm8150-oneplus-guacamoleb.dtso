@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+/dts-v1/;
+/plugin/;
+
+#include "sm8150-oneplus-abl.dtsi"
+
+/ {
+	model = "Qualcomm Technologies, Inc. SM8150 MTP 18857";
+	oplus,dtsi_no = <18857>;
+	oplus,pcb_range = <12 55>;
+};
+
+/* Restore the native identity after ABL copies the MTP selectors. */
+&{/} {
+	model = "OnePlus 7";
+	compatible = "oneplus,guacamoleb", "oneplus,sm8150", "qcom,sm8150";
+	oplus,pcb_range = <12 55>;
+};
