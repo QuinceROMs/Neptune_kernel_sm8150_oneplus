@@ -33,6 +33,11 @@
 	compatible = "goodix,gf9608";
 };
 
+&touchscreen {
+	firmware-name = "tp/FW_19861_SY761.bin";
+	oneplus,alternate-firmware-name = "tp/FW_19861_SY761_NEW.bin";
+};
+
 /* The SDX55 variant leaves a smaller local modem region before Venus. */
 &mpss_mem {
 	reg = <0 0x8dc00000 0 0x3200000>;
