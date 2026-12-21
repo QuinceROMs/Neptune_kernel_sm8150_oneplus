@@ -20,6 +20,7 @@
 #include <linux/seq_file.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/proc_fs.h>
 #include <linux/property.h>
 #include <linux/rmi.h>
@@ -1040,7 +1041,7 @@ static ssize_t s3706_control_write(struct file *file, const char __user *buf,
 	case S3706_CONTROL_EDGE:
 		if (v > 0x1f)
 			return -EINVAL;
-		/* The 18857 firmware selects its grip profile by direction. */
+		/* The legacy firmware selects its grip profile by direction. */
 		cfg->edge = v;
 		if (s3706_active)
 			s3706_active->corner_mask = 0;
@@ -1106,7 +1107,7 @@ static void s3706_create_controls(void)
 
 void rmi_s3706_init(void)
 {
-	if (!IS_ENABLED(CONFIG_PROC_FS) || !of_machine_is_compatible("oneplus,guacamoleb"))
+	if (!IS_ENABLED(CONFIG_PROC_FS) || !oneplus_sm8150_has_s3706())
 		return;
 
 	s3706_proc = proc_mkdir("touchpanel", NULL);
@@ -1128,7 +1129,7 @@ int rmi_s3706_prepare(struct rmi_transport_dev *xport)
 	struct rmi_s3706 *ts;
 
 	if (!of_device_is_compatible(dev->of_node, "syna,rmi4-s3706b") ||
-	    !of_machine_is_compatible("oneplus,guacamoleb"))
+	    !oneplus_sm8150_has_s3706())
 		return 0;
 
 	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);

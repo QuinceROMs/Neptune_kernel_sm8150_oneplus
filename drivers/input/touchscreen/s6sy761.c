@@ -3694,7 +3694,7 @@ static int __init s6sy761_module_init(void)
 	int ret;
 
 	if (IS_ENABLED(CONFIG_PROC_FS) &&
-	    !of_machine_is_compatible("oneplus,guacamoleb") &&
+	    !oneplus_sm8150_has_s3706() &&
 	    s6sy761_proc_create())
 		s6sy761_proc_remove(NULL);
 
