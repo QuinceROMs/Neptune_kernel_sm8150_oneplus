@@ -69,6 +69,10 @@ properties:
     maxItems: 1
     description: Firmware image used to check the running configuration ID.
 
+  oneplus,alternate-firmware-name:
+    $ref: /schemas/types.yaml#/definitions/string
+    description: Firmware image for the x_talk and tx panel variants.
+
   vdd-supply: true
   vio-supply: true
 
@@ -239,6 +243,7 @@ allOf:
         oneplus,fingerprint: false
         panel: false
         firmware-name: false
+        oneplus,alternate-firmware-name: false
 
   - if:
       properties:

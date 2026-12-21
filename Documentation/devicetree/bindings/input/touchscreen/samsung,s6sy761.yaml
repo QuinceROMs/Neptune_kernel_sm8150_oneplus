@@ -29,6 +29,10 @@ properties:
     maxItems: 1
     description: Samsung TFIS image used to check the running firmware version.
 
+  oneplus,alternate-firmware-name:
+    $ref: /schemas/types.yaml#/definitions/string
+    description: Firmware image for the x_talk and tx panel variants.
+
   avdd-supply: true
   vdd-supply: true
 
