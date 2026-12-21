@@ -38,6 +38,7 @@
 #include <linux/types.h>
 #include <linux/uaccess.h>
 
+#include <dt-bindings/arm/qcom,ids.h>
 #include <media/v4l2-subdev.h>
 #include <scsi/scsi_common.h>
 #if IS_REACHABLE(CONFIG_SCSI_UFS_QCOM)
@@ -58,7 +59,7 @@
 #define DEFAULT_HW_VERSION		22
 #define DEFAULT_OPLUS_PCB_VERSION	15
 #define DEFAULT_RF_V1			1
-#define DEFAULT_PLATFORM_ID		339
+#define DEFAULT_PLATFORM_ID		QCOM_ID_SM8150
 #define DEFAULT_DDR_MANUFACTURE_ID	1
 #define DEFAULT_DDR_ROW			16
 #define DEFAULT_DDR_COLUMN		10
@@ -168,7 +169,8 @@ static const struct project_info_name_entry ddr_vendors[] = {
 
 static const struct project_info_name_entry cpu_names[] = {
 	{ 321, "SDM845" },
-	{ 339, "SM8150" },
+	{ QCOM_ID_SM8150, "SM8150" },
+	{ QCOM_ID_SM8150P, "SM8150P" },
 };
 
 struct project_info_board_rev {
