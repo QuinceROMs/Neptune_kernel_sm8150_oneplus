@@ -38,6 +38,14 @@
 	oneplus,alternate-firmware-name = "tp/FW_19861_SY761_NEW.bin";
 };
 
+&skin_therm_trip0 {
+	temperature = <49000>;
+};
+
+&skin_therm_trip1 {
+	temperature = <51000>;
+};
+
 /* The SDX55 variant leaves a smaller local modem region before Venus. */
 &mpss_mem {
 	reg = <0 0x8dc00000 0 0x3200000>;
