@@ -28,6 +28,7 @@
 #include <linux/oneplus/guacamole.h>
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
+#include <linux/power_supply.h>
 #include <linux/proc_fs.h>
 #include <linux/property.h>
 #include <linux/regulator/consumer.h>
@@ -329,6 +330,10 @@ struct s6sy761_data {
 	struct notifier_block vrefresh_notifier;
 	struct work_struct vrefresh_work;
 	atomic_t target_vrefresh;
+	bool vrefresh_nb_registered;
+	struct notifier_block charger_notifier;
+	struct work_struct charger_work;
+	bool charger_nb_registered;
 	enum msm_dpu_panel_power_state panel_state;
 	bool panel_blanked;
 	bool hold_enabled;
@@ -351,6 +356,7 @@ struct s6sy761_data {
 	unsigned int reject_point;
 	unsigned int game_mode;
 	bool charge_detect;
+	bool charge_detect_manual;
 	spinlock_t coord_lock; /* Protect gesture coordinate string. */
 	char coord_buf[128];
 	spinlock_t single_tap_lock; /* Protect deferred single-tap gesture state. */
@@ -371,10 +377,11 @@ struct s6sy761_data {
 
 	/* DMA-safe buffers strictly isolated on separate cachelines. */
 	u8 i2c_cmd ____cacheline_aligned;
+	u8 irq_cmd ____cacheline_aligned;
 	u8 first_event[S6SY761_EVENT_SIZE] ____cacheline_aligned;
 	u8 rem_events[S6SY761_EVENT_SIZE * (S6SY761_EVENT_COUNT - 1)] ____cacheline_aligned;
 	u8 gesture_buf[S6SY761_GESTURE_COORD_LEN] ____cacheline_aligned;
-	u8 tx_buf[4] ____cacheline_aligned;
+	u8 tx_buf[8] ____cacheline_aligned;
 };
 
 /*
@@ -429,6 +436,24 @@ static int s6sy761_write_cmd(struct s6sy761_data *sdata, u8 reg)
 {
 	sdata->tx_buf[0] = reg;
 	return s6sy761_write_tx(sdata, 1);
+}
+
+static int s6sy761_write_irq_cmd(struct s6sy761_data *sdata, u8 reg)
+{
+	struct i2c_msg msg = {
+		.addr	= sdata->client->addr,
+		.flags	= I2C_M_DMA_SAFE,
+		.len	= 1,
+		.buf	= &sdata->irq_cmd,
+	};
+	int ret;
+
+	sdata->irq_cmd = reg;
+	ret = i2c_transfer(sdata->client->adapter, &msg, 1);
+	if (ret < 0)
+		return ret;
+
+	return ret == 1 ? 0 : -EIO;
 }
 
 static int s6sy761_write_u8(struct s6sy761_data *sdata, u8 reg, u8 val)
@@ -1193,7 +1218,7 @@ read_error:
 	dev_err_ratelimited(&sdata->client->dev, "failed to read events: %d\n",
 			    ret);
 clear_events:
-	ret = i2c_smbus_write_byte(sdata->client, S6SY761_CLEAR_EVENT_STACK);
+	ret = s6sy761_write_irq_cmd(sdata, S6SY761_CLEAR_EVENT_STACK);
 	if (ret)
 		dev_err_ratelimited(&sdata->client->dev,
 				    "failed to clear event stack: %d\n", ret);
@@ -1342,8 +1367,9 @@ static int s6sy761_apply_edge_limit(struct s6sy761_data *sdata, u8 rotation)
 	int ret;
 
 	for (i = 0; i < ARRAY_SIZE(grip); i++) {
-		ret = i2c_smbus_write_i2c_block_data(sdata->client, grip[i].cmd,
-						     grip[i].len, grip[i].data);
+		sdata->tx_buf[0] = grip[i].cmd;
+		memcpy(&sdata->tx_buf[1], grip[i].data, grip[i].len);
+		ret = s6sy761_write_tx(sdata, 1 + grip[i].len);
 		if (ret)
 			return ret;
 	}
@@ -1674,8 +1700,9 @@ static void s6sy761_restore_runtime_modes(struct s6sy761_data *sdata, bool panel
 			dev_warn_ratelimited(&sdata->client->dev,
 					     "failed to restore game mode: %d\n", ret);
 	}
-	if (sdata->charge_detect)
-		s6sy761_write_u8(sdata, S6SY761_CHARGER_MODE, 0x02);
+	if (panel_on && (sdata->oneplus || sdata->charge_detect))
+		s6sy761_write_u8(sdata, S6SY761_CHARGER_MODE,
+				 sdata->charge_detect ? 0x02 : 0x01);
 }
 
 static int s6sy761_restore_after_reset(struct s6sy761_data *sdata)
@@ -2029,7 +2056,7 @@ static void s6sy761_panel_notifier_unregister(void *data)
 	sdata->panel_nb_registered = false;
 	samsung_oneplus_panel_unregister_notifier(&sdata->panel_notifier);
 	if (sdata->panel_wq)
-		flush_work(&sdata->panel_work);
+		flush_workqueue(sdata->panel_wq);
 }
 
 static void s6sy761_panel_wq_destroy(void *data)
@@ -2038,7 +2065,7 @@ static void s6sy761_panel_wq_destroy(void *data)
 
 	if (!sdata->panel_wq)
 		return;
-	flush_work(&sdata->panel_work);
+	flush_workqueue(sdata->panel_wq);
 	destroy_workqueue(sdata->panel_wq);
 	sdata->panel_wq = NULL;
 }
@@ -2063,7 +2090,8 @@ static int s6sy761_vrefresh_notify(struct notifier_block *nb,
 						  vrefresh_notifier);
 
 	atomic_set(&sdata->target_vrefresh, vrefresh >= 90 ? 90 : 60);
-	schedule_work(&sdata->vrefresh_work);
+	if (sdata->panel_wq)
+		queue_work(sdata->panel_wq, &sdata->vrefresh_work);
 	return NOTIFY_OK;
 }
 
@@ -2071,7 +2099,62 @@ static void s6sy761_vrefresh_notifier_unregister(void *data)
 {
 	struct s6sy761_data *sdata = data;
 
+	if (!sdata->vrefresh_nb_registered)
+		return;
+	sdata->vrefresh_nb_registered = false;
 	samsung_oneplus_panel_unregister_vrefresh_notifier(&sdata->vrefresh_notifier);
+	cancel_work_sync(&sdata->vrefresh_work);
+}
+
+static void s6sy761_charger_work_fn(struct work_struct *work)
+{
+	struct s6sy761_data *sdata = container_of(work, struct s6sy761_data,
+						  charger_work);
+	int supplied = power_supply_is_system_supplied();
+	bool plugged;
+	int ret;
+
+	if (supplied < 0)
+		return;
+	plugged = supplied > 0;
+
+	guard(mutex)(&sdata->input->mutex);
+	if (sdata->charge_detect_manual || sdata->charge_detect == plugged)
+		return;
+
+	if (!sdata->suspended && sdata->powered && !READ_ONCE(sdata->panel_blanked)) {
+		ret = s6sy761_write_u8(sdata, S6SY761_CHARGER_MODE,
+				       plugged ? 0x02 : 0x01);
+		if (ret) {
+			dev_warn_ratelimited(&sdata->client->dev,
+					     "failed to sync charger mode: %d\n", ret);
+			return;
+		}
+	}
+	sdata->charge_detect = plugged;
+}
+
+static int s6sy761_charger_notify(struct notifier_block *nb,
+				  unsigned long event, void *data)
+{
+	struct s6sy761_data *sdata = container_of(nb, struct s6sy761_data,
+						  charger_notifier);
+
+	if (event == PSY_EVENT_PROP_CHANGED && sdata->panel_wq)
+		queue_work(sdata->panel_wq, &sdata->charger_work);
+
+	return NOTIFY_OK;
+}
+
+static void s6sy761_charger_notifier_unregister(void *data)
+{
+	struct s6sy761_data *sdata = data;
+
+	if (!IS_BUILTIN(CONFIG_POWER_SUPPLY) || !sdata->charger_nb_registered)
+		return;
+	sdata->charger_nb_registered = false;
+	power_supply_unreg_notifier(&sdata->charger_notifier);
+	cancel_work_sync(&sdata->charger_work);
 }
 
 static void s6sy761_adapter_rpm_cleanup(void *data)
@@ -2405,6 +2488,7 @@ static ssize_t s6sy761_charge_detect_write(struct file *file,
 		return ret;
 
 	guard(mutex)(&sdata->input->mutex);
+	sdata->charge_detect_manual = true;
 	sdata->charge_detect = !!val;
 	if (!sdata->suspended && sdata->powered && !READ_ONCE(sdata->panel_blanked)) {
 		ret = s6sy761_write_u8(sdata, S6SY761_CHARGER_MODE,
@@ -3392,8 +3476,7 @@ static int s6sy761_probe(struct i2c_client *client)
 	INIT_WORK(&sdata->recovery_work, s6sy761_recovery_work);
 	err = devm_request_threaded_irq(&client->dev, client->irq, NULL,
 					s6sy761_irq_handler,
-					IRQF_TRIGGER_LOW | IRQF_ONESHOT |
-					IRQF_PERF_AFFINE,
+					IRQF_TRIGGER_LOW | IRQF_ONESHOT,
 					"s6sy761_irq", sdata);
 	if (err)
 		return err;
@@ -3402,35 +3485,33 @@ static int s6sy761_probe(struct i2c_client *client)
 	if (err)
 		return err;
 
-	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_DSC)) {
-		err = devm_work_autocancel(&client->dev, &sdata->vrefresh_work,
-					   s6sy761_vrefresh_work_fn);
-		if (err)
-			return err;
+	sdata->panel_wq = alloc_workqueue("s6sy761_panel_wq",
+					  WQ_HIGHPRI | WQ_UNBOUND |
+					  WQ_MEM_RECLAIM, 1);
+	if (!sdata->panel_wq)
+		return -ENOMEM;
+	INIT_WORK(&sdata->panel_work, s6sy761_panel_work_fn);
+	INIT_WORK(&sdata->vrefresh_work, s6sy761_vrefresh_work_fn);
+	INIT_WORK(&sdata->charger_work, s6sy761_charger_work_fn);
+	err = devm_add_action_or_reset(&client->dev,
+				       s6sy761_panel_wq_destroy,
+				       sdata);
+	if (err)
+		return err;
 
+	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_DSC)) {
 		sdata->vrefresh_notifier.notifier_call = s6sy761_vrefresh_notify;
 		err = samsung_oneplus_panel_register_vrefresh_notifier(&sdata->vrefresh_notifier);
 		if (err)
 			return err;
+		sdata->vrefresh_nb_registered = true;
 		err = devm_add_action_or_reset(&client->dev,
 					       s6sy761_vrefresh_notifier_unregister,
 					       sdata);
 		if (err)
 			return err;
 
-		sdata->panel_wq = alloc_workqueue("s6sy761_panel_wq",
-						  WQ_HIGHPRI | WQ_UNBOUND |
-						  WQ_MEM_RECLAIM, 1);
-		if (!sdata->panel_wq)
-			return -ENOMEM;
-		INIT_WORK(&sdata->panel_work, s6sy761_panel_work_fn);
 		atomic_set(&sdata->target_panel_state, sdata->panel_state);
-		err = devm_add_action_or_reset(&client->dev,
-					       s6sy761_panel_wq_destroy,
-					       sdata);
-		if (err)
-			return err;
-
 		sdata->panel_notifier.notifier_call = s6sy761_panel_notify;
 		err = samsung_oneplus_panel_register_notifier(&sdata->panel_notifier);
 		if (err)
@@ -3441,6 +3522,20 @@ static int s6sy761_probe(struct i2c_client *client)
 					       sdata);
 		if (err)
 			return err;
+	}
+
+	if (sdata->oneplus && IS_BUILTIN(CONFIG_POWER_SUPPLY)) {
+		sdata->charger_notifier.notifier_call = s6sy761_charger_notify;
+		err = power_supply_reg_notifier(&sdata->charger_notifier);
+		if (err)
+			return err;
+		sdata->charger_nb_registered = true;
+		err = devm_add_action_or_reset(&client->dev,
+					       s6sy761_charger_notifier_unregister,
+					       sdata);
+		if (err)
+			return err;
+		queue_work(sdata->panel_wq, &sdata->charger_work);
 	}
 
 	if (!sdata->panel_nb_registered &&
@@ -3464,6 +3559,8 @@ static void s6sy761_remove(struct i2c_client *client)
 {
 	struct s6sy761_data *sdata = i2c_get_clientdata(client);
 
+	s6sy761_charger_notifier_unregister(sdata);
+	s6sy761_vrefresh_notifier_unregister(sdata);
 	s6sy761_panel_notifier_unregister(sdata);
 	s6sy761_cancel_single_tap(sdata);
 	cancel_delayed_work_sync(&sdata->single_tap_work);
@@ -3482,7 +3579,7 @@ static int s6sy761_suspend(struct device *dev)
 	int ret = 0;
 
 	if (sdata->panel_wq)
-		flush_work(&sdata->panel_work);
+		flush_workqueue(sdata->panel_wq);
 
 	guard(mutex)(&sdata->input->mutex);
 
