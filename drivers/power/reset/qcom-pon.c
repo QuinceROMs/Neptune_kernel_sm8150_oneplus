@@ -560,7 +560,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
 		u8 wd[4];
 
 		if (IS_REACHABLE(CONFIG_INPUT) && IS_ENABLED(CONFIG_INPUT_PM8941_PWRKEY) &&
-		    of_machine_is_compatible("oneplus,guacamole")) {
+		    oneplus_sm8150_machine()) {
 			error = qcom_pon_register_keys(pon);
 			if (error)
 				return dev_err_probe(pon->dev, error, "PON key setup failed\n");
