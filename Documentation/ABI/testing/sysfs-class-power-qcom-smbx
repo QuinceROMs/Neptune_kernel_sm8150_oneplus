@@ -1,0 +1,19 @@
+What:		/sys/class/power_supply/bms/resistance_id
+Date:		December 2026
+KernelVersion:	7.3.9
+Contact:	Quince <quinceroms@gmail.com>
+Description:
+		Read-only battery identification resistance in ohms on the
+		OnePlus 7 series. The PM8150B RRADC measurement is truncated
+		to 100 ohm steps. A missing battery or unavailable sample
+		returns ENODATA.
+
+What:		/sys/class/power_supply/bms/battery_type
+Date:		December 2026
+KernelVersion:	7.3.9
+Contact:	Quince <quinceroms@gmail.com>
+Description:
+		Read-only OnePlus 7 series profile name selected by the
+		identification resistor. A valid measurement outside both
+		profile ranges yields "Unknown Battery". This name does
+		not change the charge limits or identify the cell vendor.
