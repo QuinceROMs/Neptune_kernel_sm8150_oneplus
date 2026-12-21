@@ -84,6 +84,7 @@ enum aw_haptic_activate_mode {
 };
 
 struct aw_haptic_dts_info {
+	u32 actuator_id;
 	u32 f0_pre;
 	u32 f0_coeff;
 	u8 f0_cali_percent;
