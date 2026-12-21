@@ -1442,6 +1442,7 @@ thermal_zone_device_register_with_trips(const char *type,
 	struct thermal_zone_device *tz;
 	struct thermal_trip_desc *td;
 	size_t type_len = 0;
+	bool link_by_type = false;
 	int id;
 	int result;
 
@@ -1543,6 +1544,19 @@ thermal_zone_device_register_with_trips(const char *type,
 	if (result)
 		goto remove_id;
 
+	/* Android uses stable names for the camera and the PA sensor. */
+	if (IS_ENABLED(CONFIG_ONEPLUS_BOOT_MODE) && oneplus_sm8150_machine()) {
+		link_by_type = !strcmp(type, "skin-therm");
+		if (!strcmp(type, "pa-therm1") && num_trips == 1 &&
+		    tz->governor && !strcmp(tz->governor->name, "user_space") &&
+		    trips[0].type == THERMAL_TRIP_PASSIVE &&
+		    trips[0].flags == THERMAL_TRIP_FLAG_RW_TEMP) {
+			/* The thermal HAL sets both the threshold and hysteresis. */
+			tz->trips[0].trip.flags |= THERMAL_TRIP_FLAG_RW_HYST;
+			link_by_type = true;
+		}
+	}
+
 	/* sys I/F */
 	/* Add nodes that are always present via .groups */
 	result = thermal_zone_create_device_groups(tz);
@@ -1565,9 +1579,7 @@ thermal_zone_device_register_with_trips(const char *type,
 	if (result)
 		goto remove_hwmon;
 
-	/* OnePlus Camera reads skin-therm/temp by name across reboots. */
-	if (IS_ENABLED(CONFIG_ONEPLUS_BOOT_MODE) && oneplus_sm8150_machine() &&
-	    !strcmp(tz->type, "skin-therm")) {
+	if (link_by_type) {
 		result = class_create_device_link(&tz->device, tz->type);
 		if (!result)
 			tz->has_type_link = true;
