@@ -3,17 +3,18 @@ Date:		December 2026
 Contact:	0wnerDied <l7z@0b1t.tech>
 Description:
 		Read or select the direction for the next request. Write 1 for
-		extension or 0 for retraction. A conflicting direction during
-		a move returns EBUSY.
+		extension or 0 for retraction. Selecting extension during
+		retraction returns EBUSY. Selection alone never starts motion.
 
 What:		/sys/devices/platform/vendor/vendor:motor_pl/enable
 Date:		December 2026
 Contact:	0wnerDied <l7z@0b1t.tech>
 Description:
-		Write 1 to queue motion in the selected direction once factory
-		Hall calibration is present. Motion starts from a Hall-confirmed
-		endpoint and stops at the target, on sensor error or at the
-		travel timeout. Write 0 to stop the current request.
+		Write 1 to queue motion in the selected direction. During
+		extension the last enabled direction determines whether to
+		retract after the Hall sensors confirm successful extension.
+		Write 0 to stop the current request. Free-fall recovery takes
+		precedence over user requests.
 
 What:		/sys/devices/platform/vendor/vendor:motor_pl/hall_data
 Date:		December 2026
@@ -35,8 +36,8 @@ Description:
 
 		The driver accepts sensitivity 2 for the native 0.034 mT
 		MXM1120 profile. The endpoint samples must cross their matching
-		thresholds and stay below or at the opposite thresholds. A read
-		before a valid record has been written returns ENODATA.
+		thresholds and stay below or at the opposite thresholds.
+		Before calibration a read returns the board preset.
 
 What:		/sys/devices/platform/vendor/vendor:motor_pl/position
 Date:		December 2026
@@ -44,4 +45,4 @@ Contact:	0wnerDied <l7z@0b1t.tech>
 Description:
 		Read 0 for the extended endpoint, 1 for the retracted endpoint,
 		or 2 if the Hall readings do not identify a single endpoint.
-		A read before a valid calibration is present returns ENODATA.
+		The last settled position is reported during motion.

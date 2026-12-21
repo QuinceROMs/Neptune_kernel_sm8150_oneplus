@@ -115,6 +115,8 @@ struct guacamole_popup {
 	u64 fast_period;
 	bool period_measured;
 	bool extend;
+	bool active_extend;
+	bool retract_pending;
 	bool extended;
 	enum guacamole_popup_position position;
 	enum guacamole_popup_move_state move_state;
@@ -230,6 +232,7 @@ static void guacamole_popup_queue_motion(struct guacamole_popup *motor)
 	if (!motor->extend)
 		motor->extended = false;
 	atomic_set(&motor->stop_error, 0);
+	motor->active_extend = motor->extend;
 	motor->moving = true;
 	queue_work(system_wq, &motor->move_work);
 }
@@ -254,7 +257,7 @@ static void guacamole_popup_free_fall_worker(struct work_struct *work)
 	if (!motor->moving) {
 		WRITE_ONCE(motor->extend, false);
 		guacamole_popup_queue_motion(motor);
-	} else if (motor->extend) {
+	} else if (motor->active_extend) {
 		motor->recover = true;
 		guacamole_popup_request_stop(motor, -EINTR);
 	}
@@ -553,7 +556,7 @@ static void guacamole_popup_move_worker(struct work_struct *work)
 
 	mutex_lock(&motor->calibration_lock);
 	memcpy(cal, motor->calibration, sizeof(cal));
-	extend = motor->extend;
+	extend = motor->active_extend;
 	mutex_unlock(&motor->calibration_lock);
 
 	ret = guacamole_popup_move(motor, cal, extend, &started, &position);
@@ -589,8 +592,8 @@ static void guacamole_popup_move_worker(struct work_struct *work)
 	/* Publish only a verified endpoint, before the completion event. */
 	motor->position = ret ? POPUP_POSITION_BETWEEN : position;
 	motor->moving = false;
-	if (motor->recover && !motor->blocked && !atomic_read(&motor->hardware_fault)) {
-		motor->extended = false;
+	if ((motor->recover || (motor->retract_pending && !ret)) &&
+	    !motor->blocked && !atomic_read(&motor->hardware_fault)) {
 		WRITE_ONCE(motor->extend, false);
 		guacamole_popup_queue_motion(motor);
 	} else if (extend && !ret && !motor->blocked && !atomic_read(&motor->hardware_fault)) {
@@ -602,6 +605,7 @@ static void guacamole_popup_move_worker(struct work_struct *work)
 		motor->extended = false;
 	}
 	motor->recover = false;
+	motor->retract_pending = false;
 
 	/* Userspace can issue the next command as soon as it sees completion. */
 	if (started) {
@@ -641,6 +645,7 @@ static int guacamole_popup_quiesce(struct guacamole_popup *motor, bool suspendin
 	}
 	WRITE_ONCE(motor->blocked, true);
 	motor->recover = false;
+	motor->retract_pending = false;
 	mutex_unlock(&motor->calibration_lock);
 	synchronize_irq(motor->free_fall_irq);
 	cancel_delayed_work_sync(&motor->free_fall_work);
@@ -862,7 +867,7 @@ static ssize_t direction_store(struct device *dev, struct device_attribute *attr
 	mutex_lock(&motor->calibration_lock);
 	if (motor->blocked)
 		ret = -ESHUTDOWN;
-	else if (motor->moving && motor->extend != direction)
+	else if (motor->moving && !motor->active_extend && direction)
 		ret = -EBUSY;
 	else
 		WRITE_ONCE(motor->extend, direction);
@@ -896,6 +901,9 @@ static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
 		ret = -EIO;
 	} else if (!motor->moving) {
 		guacamole_popup_queue_motion(motor);
+	} else if (motor->active_extend) {
+		/* CameraHelper can close the camera before extension finishes. */
+		motor->retract_pending = !motor->extend;
 	}
 	mutex_unlock(&motor->calibration_lock);
 
