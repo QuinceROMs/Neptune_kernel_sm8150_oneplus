@@ -176,7 +176,7 @@ struct aw_haptic_func {
 	void (*play_go)(struct aw_haptic *aw_haptic, bool flag);
 	void (*set_bst_peak_cur)(struct aw_haptic *aw_haptic);
 	void (*set_pwm)(struct aw_haptic *aw_haptic, u8 mode);
-	void (*set_gain)(struct aw_haptic *aw_haptic, u8 gain);
+	int (*set_gain)(struct aw_haptic *aw_haptic, u8 gain);
 	void (*play_mode)(struct aw_haptic *aw_haptic, u8 play_mode);
 	void (*auto_bst_enable)(struct aw_haptic *aw_haptic, u8 flag);
 	void (*vbat_mode_config)(struct aw_haptic *aw_haptic, u8 flag);
