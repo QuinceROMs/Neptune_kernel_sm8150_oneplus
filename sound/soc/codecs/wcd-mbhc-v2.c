@@ -45,6 +45,12 @@ enum wcd_mbhc_adc_mux_ctl {
 	MUX_CTL_NONE,
 };
 
+enum wcd_mbhc_bias_policy {
+	WCD_MBHC_BIAS_DEFAULT,
+	WCD_MBHC_BIAS_DETECT,
+	WCD_MBHC_BIAS_HEADSET,
+};
+
 struct wcd_mbhc {
 	struct device *dev;
 	struct snd_soc_component *component;
@@ -68,6 +74,8 @@ struct wcd_mbhc {
 	bool is_btn_press;
 	bool in_swch_irq_handler;
 	bool hs_detect_work_stop;
+	enum wcd_mbhc_bias_policy bias_policy;
+	bool bias_held;
 	bool is_hs_recording;
 	bool extn_cable_hph_rem;
 	bool force_linein;
@@ -239,7 +247,7 @@ int wcd_mbhc_event_notify(struct wcd_mbhc *mbhc, unsigned long event)
 		 * make sure current source is enabled so as to detect
 		 * button press/release events
 		 */
-		if (mbhc->mbhc_cb->mbhc_micbias_control/* && !mbhc->micbias_enable*/) {
+		if (mbhc->mbhc_cb->mbhc_micbias_control) {
 			if (wcd_mbhc_read_field(mbhc, WCD_MBHC_FSM_EN))
 				wcd_mbhc_write_field(mbhc, WCD_MBHC_BTN_ISRC_CTL, 3);
 		}
@@ -317,9 +325,37 @@ static int wcd_cancel_btn_work(struct wcd_mbhc *mbhc)
 	return cancel_delayed_work_sync(&mbhc->mbhc_btn_dwork);
 }
 
+static enum wcd_mbhc_bias_policy wcd_mbhc_bias_policy(void)
+{
+	u32 project;
+
+	if (!oneplus_sm8150_machine() || of_property_read_u32(of_root, "oplus,dtsi_no", &project))
+		return WCD_MBHC_BIAS_DEFAULT;
+
+	switch (project) {
+	case 18821:
+	case 18857:
+	case 18865:
+	case 19801:
+		return WCD_MBHC_BIAS_HEADSET;
+	case 19863:
+		return WCD_MBHC_BIAS_DETECT;
+	default:
+		return WCD_MBHC_BIAS_DEFAULT;
+	}
+}
+
+/* Tavil shares the MIC_BIAS_2 and MCLK counts with other audio paths. */
 static void wcd_micbias_disable(struct wcd_mbhc *mbhc)
 {
 	struct snd_soc_component *component = mbhc->component;
+
+	if (mbhc->bias_policy != WCD_MBHC_BIAS_DEFAULT) {
+		lockdep_assert_held(&mbhc->lock);
+		if (!mbhc->bias_held)
+			return;
+		mbhc->bias_held = false;
+	}
 
 	if (mbhc->mbhc_cb->mbhc_micbias_control)
 		mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2, MICB_DISABLE);
@@ -459,26 +495,34 @@ static void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 
 }
 
-static void wcd_cancel_hs_detect_plug(struct wcd_mbhc *mbhc,
-				      struct work_struct *work)
+static void wcd_mbhc_abort_detection(struct wcd_mbhc *mbhc)
 {
-	mbhc->hs_detect_work_stop = true;
-	mutex_unlock(&mbhc->lock);
-	cancel_work_sync(work);
-	mutex_lock(&mbhc->lock);
+	if (mbhc->bias_policy == WCD_MBHC_BIAS_DEFAULT)
+		return;
+
+	wcd_micbias_disable(mbhc);
+	if (mbhc->mbhc_cb->hph_pull_down_ctrl)
+		mbhc->mbhc_cb->hph_pull_down_ctrl(mbhc->component, true);
 }
 
 static void wcd_mbhc_cancel_pending_work(struct wcd_mbhc *mbhc)
 {
-	/* cancel pending button press */
+	bool pending;
+
 	wcd_cancel_btn_work(mbhc);
-	/* cancel correct work function */
-	wcd_cancel_hs_detect_plug(mbhc,	&mbhc->correct_plug_swch);
+	WRITE_ONCE(mbhc->hs_detect_work_stop, true);
+	mutex_unlock(&mbhc->lock);
+	pending = cancel_work_sync(&mbhc->correct_plug_swch);
+	mutex_lock(&mbhc->lock);
+	if (pending)
+		wcd_mbhc_abort_detection(mbhc);
 }
 
 static void wcd_mbhc_elec_hs_report_unplug(struct wcd_mbhc *mbhc)
 {
 	wcd_mbhc_cancel_pending_work(mbhc);
+	if (mbhc->bias_held)
+		wcd_micbias_disable(mbhc);
 	/* Report extension cable */
 	wcd_mbhc_report_plug(mbhc, 1, SND_JACK_LINEOUT);
 	/*
@@ -536,7 +580,7 @@ static void wcd_schedule_hs_detect_plug(struct wcd_mbhc *mbhc,
 					    struct work_struct *work)
 {
 	WARN_ON(!mutex_is_locked(&mbhc->lock));
-	mbhc->hs_detect_work_stop = false;
+	WRITE_ONCE(mbhc->hs_detect_work_stop, false);
 	schedule_work(work);
 }
 
@@ -551,11 +595,20 @@ static void wcd_mbhc_adc_detect_plug_type(struct wcd_mbhc *mbhc)
 
 	wcd_mbhc_write_field(mbhc, WCD_MBHC_DETECTION_DONE, 0);
 
-	if (mbhc->mbhc_cb->mbhc_micbias_control) {
-		mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2,
-						    MICB_ENABLE);
-		wcd_schedule_hs_detect_plug(mbhc, &mbhc->correct_plug_swch);
+	if (!mbhc->mbhc_cb->mbhc_micbias_control)
+		return;
+
+	if (!mbhc->bias_held) {
+		int ret = mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2, MICB_ENABLE);
+
+		if (ret && mbhc->bias_policy != WCD_MBHC_BIAS_DEFAULT) {
+			dev_err_ratelimited(mbhc->dev, "Cannot enable headset bias: %d\n", ret);
+			wcd_mbhc_abort_detection(mbhc);
+			return;
+		}
+		mbhc->bias_held = mbhc->bias_policy != WCD_MBHC_BIAS_DEFAULT;
 	}
+	wcd_schedule_hs_detect_plug(mbhc, &mbhc->correct_plug_swch);
 }
 
 static void mbhc_plug_detect_fn(struct work_struct *work)
@@ -1216,6 +1269,8 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 				    "pm_runtime_get_sync failed in %s, ret %d\n",
 				    __func__, ret);
 		pm_runtime_put_noidle(component->dev);
+		guard(mutex)(&mbhc->lock);
+		wcd_mbhc_abort_detection(mbhc);
 		return;
 	}
 	micbias_mv = wcd_mbhc_get_micbias(mbhc);
@@ -1267,8 +1322,9 @@ correct_plug_type:
 	timeout = jiffies + msecs_to_jiffies(HS_DETECT_PLUG_TIME_MS);
 
 	while (!time_after(jiffies, timeout)) {
-		if (mbhc->hs_detect_work_stop) {
-			wcd_micbias_disable(mbhc);
+		if (READ_ONCE(mbhc->hs_detect_work_stop)) {
+			if (mbhc->bias_policy == WCD_MBHC_BIAS_DEFAULT)
+				wcd_micbias_disable(mbhc);
 			goto exit;
 		}
 
@@ -1348,16 +1404,19 @@ correct_plug_type:
 		wcd_mbhc_adc_update_fsm_source(mbhc, plug_type);
 
 exit:
-	if (mbhc->mbhc_cb->mbhc_micbias_control/* &&  !mbhc->micbias_enable*/)
-		mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2, MICB_DISABLE);
+	if (mbhc->bias_policy == WCD_MBHC_BIAS_DEFAULT) {
+		if (mbhc->mbhc_cb->mbhc_micbias_control)
+			mbhc->mbhc_cb->mbhc_micbias_control(component, MIC_BIAS_2, MICB_DISABLE);
+		if (plug_type == MBHC_PLUG_TYPE_HEADPHONE)
+			wcd_micbias_disable(mbhc);
+	} else {
+		guard(mutex)(&mbhc->lock);
+		if (mbhc->bias_policy != WCD_MBHC_BIAS_HEADSET ||
+		    mbhc->current_plug != MBHC_PLUG_TYPE_HEADSET)
+			wcd_micbias_disable(mbhc);
+	}
 
-	/*
-	 * If plug type is corrected from special headset to headphone,
-	 * clear the micbias enable flag, set micbias back to 1.8V and
-	 * disable micbias.
-	 */
 	if (plug_type == MBHC_PLUG_TYPE_HEADPHONE) {
-		wcd_micbias_disable(mbhc);
 		/*
 		 * Enable ADC COMPLETE interrupt for HEADPHONE.
 		 * Btn release may happen after the correct work, ADC COMPLETE
@@ -1495,8 +1554,19 @@ int wcd_mbhc_start(struct wcd_mbhc *mbhc, struct wcd_mbhc_config *cfg,
 }
 EXPORT_SYMBOL(wcd_mbhc_start);
 
+static void wcd_mbhc_cancel_detection(struct wcd_mbhc *mbhc)
+{
+	cancel_work_sync(&mbhc->mbhc_plug_detect_work);
+	guard(mutex)(&mbhc->lock);
+	wcd_mbhc_cancel_pending_work(mbhc);
+	if (mbhc->bias_held)
+		wcd_micbias_disable(mbhc);
+}
+
 void wcd_mbhc_stop(struct wcd_mbhc *mbhc)
 {
+	if (mbhc->bias_policy != WCD_MBHC_BIAS_DEFAULT)
+		wcd_mbhc_cancel_detection(mbhc);
 	mbhc->current_plug = MBHC_PLUG_TYPE_NONE;
 	mbhc->hph_status = 0;
 	disable_irq_nosync(mbhc->intr_ids->hph_left_ocp);
@@ -1578,6 +1648,7 @@ struct wcd_mbhc *wcd_mbhc_init(struct snd_soc_component *component,
 	mbhc->mbhc_cb = mbhc_cb;
 	mbhc->fields = fields;
 	mbhc->mbhc_detection_logic = WCD_DETECTION_ADC;
+	mbhc->bias_policy = wcd_mbhc_bias_policy();
 
 	if (mbhc_cb->compute_impedance)
 		mbhc->impedance_detect = impedance_det_en;
@@ -1675,11 +1746,7 @@ void wcd_mbhc_deinit(struct wcd_mbhc *mbhc)
 	free_irq(mbhc->intr_ids->mbhc_btn_press_intr, mbhc);
 	free_irq(mbhc->intr_ids->mbhc_sw_intr, mbhc);
 
-	mutex_lock(&mbhc->lock);
-	wcd_cancel_hs_detect_plug(mbhc,	&mbhc->correct_plug_swch);
-	cancel_work_sync(&mbhc->mbhc_plug_detect_work);
-	mutex_unlock(&mbhc->lock);
-
+	wcd_mbhc_cancel_detection(mbhc);
 	kfree(mbhc);
 }
 EXPORT_SYMBOL(wcd_mbhc_deinit);
