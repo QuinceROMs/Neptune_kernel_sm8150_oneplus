@@ -968,10 +968,10 @@ config DRM_PANEL_SAMSUNG_SOFEF03F
 	tristate "Samsung SOFEF03F panel for the OnePlus 7T"
 	depends on DRM_PANEL_SAMSUNG_ONEPLUS_DSC
 	help
-	  Enable the OnePlus 7T command-mode AMOLED panel at 1080x2400
-	  and 60 Hz with Display Stream Compression and DCS brightness.
-	  This driver supports the fixed 60 Hz mode only. To build it
-	  as a module, choose M here. The module is panel-samsung-sofef03f.
+	  Enable the OnePlus 7T 1080x2400 command-mode AMOLED panel
+	  at 60 and 90 Hz with Display Stream Compression and DCS brightness.
+	  To build it as a module, choose M here. The module is
+	  panel-samsung-sofef03f.
 
 config DRM_PANEL_SAMSUNG_ONEPLUS_DSC
 	tristate "Samsung panels for the OnePlus 7 and 7 Pro"

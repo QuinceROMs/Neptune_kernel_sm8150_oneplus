@@ -8,6 +8,7 @@
 #if IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_DSC)
 unsigned int oneplus_panel_get_refresh_rate(void);
 enum msm_dpu_panel_power_state samsung_oneplus_panel_get_power_state(void);
+bool samsung_oneplus_panel_notify_vrefresh(unsigned int vrefresh);
 void samsung_oneplus_panel_notify_power(enum msm_dpu_panel_power_state state);
 int samsung_oneplus_panel_register_notifier(struct notifier_block *nb);
 int samsung_oneplus_panel_unregister_notifier(struct notifier_block *nb);

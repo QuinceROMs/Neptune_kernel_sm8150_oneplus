@@ -10,14 +10,15 @@
 #include <video/mipi_display.h>
 
 #include <drm/display/drm_dsc.h>
+#include <drm/drm_crtc.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
-#include <drm/drm_probe_helper.h>
 #include <drm/panel-samsung-oneplus.h>
 
 struct sofef03f {
 	struct drm_panel panel;
+	struct drm_connector *connector;
 	struct mipi_dsi_device *dsi;
 	struct drm_dsc_config dsc;
 	struct regulator *vddio;
@@ -39,7 +40,7 @@ struct sofef03f_cmd {
 			       (const u8[]){ __VA_ARGS__ } }
 #define DCS_SHORT(delay, cmd) { MIPI_DSI_DCS_SHORT_WRITE, delay, 1, (const u8[]){ cmd } }
 
-/* OnePlus 18865 and 19863 timing@0. The DDIC takes its PPS via DCS 0x9e. */
+/* OnePlus 18865 and 19863, both refresh rates. The DDIC takes its PPS via DCS 0x9e. */
 static const struct sofef03f_cmd sofef03f_on[] = {
 	DCS_LONG(0, 0x9d, 0x01),
 	DCS_LONG(0, 0x9e,
@@ -104,8 +105,9 @@ static const struct sofef03f_cmd sofef03f_on[] = {
 	DCS_SHORT(0, MIPI_DCS_SET_DISPLAY_ON),
 };
 
-static int sofef03f_init(struct mipi_dsi_device *dsi)
+static int sofef03f_init(struct mipi_dsi_device *dsi, bool high_refresh)
 {
+	static const u8 rate_90hz[] = { 0x60, 0x10 };
 	struct mipi_dsi_msg msg = {
 		.channel = dsi->channel,
 		.flags = MIPI_DSI_MSG_USE_LPM,
@@ -121,6 +123,9 @@ static int sofef03f_init(struct mipi_dsi_device *dsi)
 
 		msg.type = cmd->type;
 		msg.tx_buf = cmd->data;
+		if (high_refresh && cmd->len == sizeof(rate_90hz) &&
+		    cmd->data[0] == rate_90hz[0])
+			msg.tx_buf = rate_90hz;
 		msg.tx_len = cmd->len;
 		ret = dsi->host->ops->transfer(dsi->host, &msg);
 		if (ret < 0)
@@ -142,9 +147,48 @@ static void sofef03f_power_off(struct sofef03f *ctx)
 	regulator_disable(ctx->vddio);
 }
 
+static const struct drm_display_mode sofef03f_modes[] = {
+	{
+		.clock = (1080 + 52 + 24 + 24) * (2400 + 1208 + 4 + 8) * 60 / 1000,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 52,
+		.hsync_end = 1080 + 52 + 24,
+		.htotal = 1080 + 52 + 24 + 24,
+		.vdisplay = 2400,
+		.vsync_start = 2400 + 1208,
+		.vsync_end = 2400 + 1208 + 4,
+		.vtotal = 2400 + 1208 + 4 + 8,
+		.width_mm = 68,
+		.height_mm = 145,
+		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+	},
+	{
+		.clock = (1080 + 52 + 24 + 24) * (2400 + 4 + 4 + 8) * 90 / 1000,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 52,
+		.hsync_end = 1080 + 52 + 24,
+		.htotal = 1080 + 52 + 24 + 24,
+		.vdisplay = 2400,
+		.vsync_start = 2400 + 4,
+		.vsync_end = 2400 + 4 + 4,
+		.vtotal = 2400 + 4 + 4 + 8,
+		.width_mm = 68,
+		.height_mm = 145,
+		.type = DRM_MODE_TYPE_DRIVER,
+	},
+};
+
+static bool sofef03f_high_refresh(struct drm_connector *connector)
+{
+	return connector && connector->state && connector->state->crtc &&
+	       drm_mode_match(&connector->state->crtc->state->mode, &sofef03f_modes[1],
+			      DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK);
+}
+
 static int sofef03f_prepare(struct drm_panel *panel)
 {
 	struct sofef03f *ctx = container_of(panel, struct sofef03f, panel);
+	bool high_refresh = sofef03f_high_refresh(ctx->connector);
 	int ret;
 
 	ret = regulator_enable(ctx->vddio);
@@ -166,13 +210,15 @@ static int sofef03f_prepare(struct drm_panel *panel)
 	gpiod_set_value_cansleep(ctx->reset, 0);
 	usleep_range(10000, 11000);
 
-	ret = sofef03f_init(ctx->dsi);
-	if (ret)
+	ret = sofef03f_init(ctx->dsi, high_refresh);
+	if (ret) {
 		sofef03f_power_off(ctx);
-	else
-		samsung_oneplus_panel_notify_power(MSM_DPU_PANEL_ON);
+		return ret;
+	}
 
-	return ret;
+	samsung_oneplus_panel_notify_vrefresh(high_refresh ? 90 : 60);
+	samsung_oneplus_panel_notify_power(MSM_DPU_PANEL_ON);
+	return 0;
 }
 
 static int sofef03f_unprepare(struct drm_panel *panel)
@@ -192,24 +238,25 @@ static int sofef03f_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
-static const struct drm_display_mode sofef03f_mode = {
-	.clock = (1080 + 52 + 24 + 24) * (2400 + 1208 + 4 + 8) * 60 / 1000,
-	.hdisplay = 1080,
-	.hsync_start = 1080 + 52,
-	.hsync_end = 1080 + 52 + 24,
-	.htotal = 1080 + 52 + 24 + 24,
-	.vdisplay = 2400,
-	.vsync_start = 2400 + 1208,
-	.vsync_end = 2400 + 1208 + 4,
-	.vtotal = 2400 + 1208 + 4 + 8,
-	.width_mm = 68,
-	.height_mm = 145,
-	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
-};
-
 static int sofef03f_get_modes(struct drm_panel *panel, struct drm_connector *connector)
 {
-	return drm_connector_helper_get_modes_fixed(connector, &sofef03f_mode);
+	struct sofef03f *ctx = container_of(panel, struct sofef03f, panel);
+	struct drm_display_mode *mode;
+	unsigned int i;
+
+	ctx->connector = connector;
+	for (i = 0; i < ARRAY_SIZE(sofef03f_modes); i++) {
+		mode = drm_mode_duplicate(connector->dev, &sofef03f_modes[i]);
+		if (!mode)
+			break;
+		mode->flags |= connector->dev->mode_config.extra_mode_flags &
+			       DRM_MODE_FLAG_CMD_MODE_PANEL;
+		drm_mode_set_name(mode);
+		drm_mode_probed_add(connector, mode);
+	}
+	connector->display_info.width_mm = sofef03f_modes[0].width_mm;
+	connector->display_info.height_mm = sofef03f_modes[0].height_mm;
+	return i;
 }
 
 static const struct drm_panel_funcs sofef03f_funcs = {

@@ -325,16 +325,21 @@ static void samsung_oneplus_sensor_report(struct samsung_oneplus_sensor_chan *ch
 	}
 }
 
+bool samsung_oneplus_panel_notify_vrefresh(unsigned int vrefresh)
+{
+	if (atomic_xchg(&samsung_oneplus_vrefresh, vrefresh) == vrefresh)
+		return false;
+
+	atomic_notifier_call_chain(&samsung_oneplus_vrefresh_notifier, vrefresh, NULL);
+	return true;
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_panel_notify_vrefresh);
+
 static void samsung_oneplus_publish_vrefresh(struct samsung_oneplus_dsc *ctx,
 					     unsigned int vrefresh)
 {
-	unsigned int prev = atomic_xchg(&samsung_oneplus_vrefresh, vrefresh);
-
-	if (prev != vrefresh) {
-		atomic_notifier_call_chain(&samsung_oneplus_vrefresh_notifier,
-					   vrefresh, NULL);
+	if (samsung_oneplus_panel_notify_vrefresh(vrefresh))
 		samsung_oneplus_sensor_report(&ctx->fps_sensor, vrefresh);
-	}
 }
 
 static bool samsung_oneplus_esd_active(struct samsung_oneplus_dsc *ctx)
