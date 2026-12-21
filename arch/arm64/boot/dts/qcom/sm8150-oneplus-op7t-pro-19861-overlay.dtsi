@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include "sm8150-oneplus-abl.dtsi"
+
+/ {
+	qcom,board-id = <8 2>;
+	oem,project-id = <19861>;
+	oplus,dtsi_no = <19861>;
+};
+
+/* Keep the board identity even if ABL copies the overlay header first. */
+&{/} {
+	model = "OnePlus 7T Pro 5G McLaren";
+	compatible = "oneplus,hotdogg", "oneplus,sm8150", "qcom,sm8150p", "qcom,sm8150";
+	qcom,board-id = <8 0>;
+	oplus,pcb_range = <0 55>;
+};
