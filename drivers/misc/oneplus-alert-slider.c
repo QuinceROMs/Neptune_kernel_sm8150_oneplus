@@ -28,6 +28,7 @@
 
 #define SLIDER_HALL_WINDOW		22
 #define SLIDER_HALL_VALUES		6
+#define SLIDER_HALL_SUM_LIMIT		40
 #define SLIDER_DEBOUNCE_MS		15
 #define SLIDER_BOOT_SYNC_FIRST_S	5
 #define SLIDER_BOOT_SYNC_SECOND_S	15
@@ -61,6 +62,7 @@ struct oneplus_slider {
 	int outer_limit;
 	int num_irqs;
 	bool calibrated;
+	bool manual_limits;
 	struct input_dev *input;
 	struct proc_dir_entry *proc_dir;
 	struct mutex lock;
@@ -154,6 +156,37 @@ static unsigned long oneplus_hall_position(struct oneplus_slider *slider,
 	return 0;
 }
 
+static unsigned long oneplus_hall_calibrated_position(const int *v, int down, int up)
+{
+	int top = v[1] - v[0];
+	int mid = v[3] - v[2];
+	int bottom = v[5] - v[4];
+	int upper = abs(top - mid);
+	int lower = abs(mid - bottom);
+	int negative = up <= 0 && down <= 0 ? 11 : 4;
+	int positive = up > 0 && down > 0 ? 11 : 4;
+	int delta = up - down;
+	int pos;
+
+	/*
+	 * OnePlus uses 40% of each calibrated step toward the middle and
+	 * 110% outward. Both Hall readings must agree on the polarity
+	 * before accepting the wider bound.
+	 */
+	if (delta > top - upper * negative / 10 && delta < top + upper * positive / 10)
+		pos = SLIDER_SILENT;
+	else if (delta > mid - lower * 4 / 10 && delta < mid + upper * 4 / 10)
+		pos = SLIDER_VIBRATE;
+	else if (delta > bottom - lower * positive / 10 && delta < bottom + lower * negative / 10)
+		pos = SLIDER_RING;
+	else
+		return 0;
+
+	if (abs(down + up - v[2 * pos] - v[2 * pos + 1]) > SLIDER_HALL_SUM_LIMIT)
+		return 0;
+	return BIT(pos);
+}
+
 static int oneplus_hall_read(struct oneplus_slider *slider, unsigned long *active)
 {
 	int down, up, ret, err;
@@ -164,7 +197,10 @@ static int oneplus_hall_read(struct oneplus_slider *slider, unsigned long *activ
 	if (ret)
 		return ret;
 
-	*active = oneplus_hall_position(slider, down, up);
+	if (slider->calibrated && !slider->manual_limits)
+		*active = oneplus_hall_calibrated_position(slider->calib, down, up);
+	else
+		*active = oneplus_hall_position(slider, down, up);
 
 	/* Only the near sensor is needed at either end of the travel. */
 	low = *active == BIT(SLIDER_SILENT) ? -500 : max(down - range, -512);
@@ -300,6 +336,7 @@ static ssize_t hall_set_value_store(struct device *dev, struct device_attribute 
 	guard(mutex)(&slider->lock);
 	slider->tolerance = v[0];
 	slider->outer_limit = v[1];
+	slider->manual_limits = true;
 	oneplus_slider_debounce(slider);
 	return count;
 }
