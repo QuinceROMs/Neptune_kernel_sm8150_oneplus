@@ -1176,10 +1176,15 @@ static void __init project_info_init_als_cali(struct project_info_state *st)
 	if (!st->als_cali_dir)
 		return;
 
-	for (i = 0; i < ARRAY_SIZE(als_cali_nodes); i++)
-		proc_create_data(als_cali_nodes[i].name, 0664,
-				 st->als_cali_dir, &als_cali_ops,
-				 &als_cali_nodes[i]);
+	for (i = 0; i < ARRAY_SIZE(als_cali_nodes); i++) {
+		struct als_cali_node *node = &als_cali_nodes[i];
+		struct proc_dir_entry *entry;
+
+		entry = proc_create_data(node->name, 0664, st->als_cali_dir, &als_cali_ops, node);
+		/* The system sensor service supplies only RGBW and gain. */
+		if (entry && i != ALS_ROW_COE && oneplus_sm8150_machine())
+			proc_set_user(entry, GLOBAL_ROOT_UID, KGIDT_INIT(1000));
+	}
 }
 
 static void __init project_info_init_procfs(struct project_info_state *st)
