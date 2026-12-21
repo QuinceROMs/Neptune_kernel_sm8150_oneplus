@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * OnePlus 7 Synaptics S3706B controls
+ * OnePlus 7 and 7T Synaptics S3706 controls
  *
  * The boot scripts request a firmware check before asynchronous bus
  * enumeration has necessarily finished. Keep a pending check until the
@@ -41,6 +41,7 @@ enum s3706_proximity_mode {
 };
 
 struct rmi_s3706 {
+	const char *product;
 	struct rmi_transport_dev *xport;
 	struct gf9508 *fingerprint;
 	struct input_dev *input;
@@ -114,7 +115,8 @@ static const u8 *s3706_container(const struct firmware *fw, u32 offset, u16 *id,
 	return fw->data + start;
 }
 
-static int s3706_parse_image(const struct firmware *fw, struct s3706_image *image)
+static int s3706_parse_image(const struct firmware *fw, struct s3706_image *image,
+			     const char *product)
 {
 	const struct image_header_10 *header = (const void *)fw->data;
 	const u8 *table, *content;
@@ -138,7 +140,7 @@ static int s3706_parse_image(const struct firmware *fw, struct s3706_image *imag
 			return -EBADMSG;
 		switch (id) {
 		case GENERAL_INFORMATION_CONTAINER:
-			if (len < 30 || memcmp(content + 24, "S3706B", 6))
+			if (len < 30 || memcmp(content + 24, product, 6))
 				return -EINVAL;
 			image->build = get_unaligned_le32(content + 4);
 			break;
@@ -190,7 +192,7 @@ static int s3706_check_firmware(struct rmi_s3706 *ts)
 	ret = request_firmware_direct(&fw, name, dev);
 	if (ret)
 		return ret;
-	ret = s3706_parse_image(fw, &image);
+	ret = s3706_parse_image(fw, &image, ts->product);
 	if (!ret && (image.build != get_unaligned_le24(build) ||
 		     memcmp(image.config, config, sizeof(config))))
 		ret = -EOPNOTSUPP;
@@ -1127,9 +1129,11 @@ int rmi_s3706_prepare(struct rmi_transport_dev *xport)
 {
 	struct device *dev = xport->dev;
 	struct rmi_s3706 *ts;
+	bool is_7t = of_machine_is_compatible("oneplus,hotdogb");
 
-	if (!of_device_is_compatible(dev->of_node, "syna,rmi4-s3706b") ||
-	    !oneplus_sm8150_has_s3706())
+	if (!oneplus_sm8150_has_s3706() ||
+	    !of_device_is_compatible(dev->of_node, is_7t ? "syna,rmi4-s3706a" :
+							   "syna,rmi4-s3706b"))
 		return 0;
 
 	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
@@ -1141,6 +1145,7 @@ int rmi_s3706_prepare(struct rmi_transport_dev *xport)
 		return dev_err_probe(dev, PTR_ERR(ts->fingerprint),
 				     "failed to get optical fingerprint sensor\n");
 
+	ts->product = is_7t ? "S3706A" : "S3706B";
 	ts->xport = xport;
 	xport->s3706 = ts;
 	return devm_device_add_group(dev, &s3706_group);
@@ -1166,7 +1171,8 @@ int rmi_s3706_bind(struct rmi_device *rmi_dev, struct input_dev *input)
 		return 0;
 	f12 = rmi_find_function(rmi_dev, 0x12);
 	if (!f12 || !f12->dev.driver)
-		return dev_err_probe(&rmi_dev->dev, -ENODEV, "missing S3706B touch function\n");
+		return dev_err_probe(&rmi_dev->dev, -ENODEV, "missing %s touch function\n",
+				     ts->product);
 
 	f51 = rmi_find_function(rmi_dev, 0x51);
 	if (f51 && (f51->fd.data_base_addr & 0xff00) == S3706_F51_PAGE)
