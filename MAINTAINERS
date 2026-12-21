@@ -20476,6 +20476,7 @@ F:	Documentation/ABI/testing/sysfs-pwr-on-off-reason
 F:	arch/arm64/boot/dts/qcom/sm8150-oneplus-abl.dtsi
 F:	arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamole*.dtso
 F:	drivers/soc/qcom/guacamole-rq-stats.c
+F:	drivers/soc/qcom/guacamole-sensors.c
 F:	drivers/soc/qcom/guacamole-touch-boost.c
 F:	drivers/soc/qcom/guacamole.c
 F:	drivers/usb/gadget/function/f_cdev.c
