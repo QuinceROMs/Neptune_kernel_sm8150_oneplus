@@ -106,6 +106,7 @@ int guacamole_prepare_slpi(void)
 		bool series_t;
 	} boards[] = {
 		{ 18821, "oneplus,guacamole", 0, 2, false },
+		{ 18831, "oneplus,guacamole", 0, 2, false },
 		{ 18857, "oneplus,guacamoleb", 3, 4, false },
 		{ 18865, "oneplus,hotdogb", 0, 2, true },
 		{ 19801, "oneplus,hotdog", 4, 2, true },
