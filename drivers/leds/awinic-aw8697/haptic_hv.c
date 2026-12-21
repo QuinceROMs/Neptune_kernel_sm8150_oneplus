@@ -2,6 +2,7 @@
 /*
  * Awinic high voltage LRA haptic driver
  *
+ * Copyright (C) 2018-2020 Oplus. All rights reserved.
  * Copyright (c) 2021-2023 awinic. All Rights Reserved.
  *
  * Author: Ethan <renzhiqiang@awinic.com>
@@ -46,7 +47,7 @@
 
 static const char aw8697_ram_name[] = "aw8697_haptic_170.bin";
 
-/* OOS 12 170 Hz RTP waveform table; indices match the OnePlus RTP sysfs ABI. */
+/* Base RTP filenames for the 1040 actuator and shared effects. */
 static const char *const aw8697_rtp_name[] = {
 	"aw8697_rtp.bin",
 	"aw8697_Hearty_channel_RTP_1.bin",
@@ -347,6 +348,181 @@ static const char *const aw8697_rtp_name[] = {
 	"500ms_RTP.bin",
 };
 
+/* Only the 0619 actuator uses frequency-specific RTP files. */
+static const char *const aw8697_rtp_0619[ARRAY_SIZE(aw8697_rtp_name)] = {
+	[41] = "aw8697_waltz_channel_RTP_41",
+	[42] = "aw8697_cut_channel_RTP_42",
+	[43] = "aw8697_clock_channel_RTP_43",
+	[44] = "aw8697_long_sound_channel_RTP_44",
+	[45] = "aw8697_short_channel_RTP_45",
+	[46] = "aw8697_two_error_remaind_RTP_46",
+	[47] = "aw8697_kill_program",
+	[54] = "aw8697_desk_54",
+	[55] = "aw8697_nfc_55",
+	[56] = "aw8697_vibrator_remain_12",
+	[94] = "Cloudscape",
+	[95] = "Good_energy",
+	[96] = "Blink",
+	[97] = "Whoop_doop",
+	[98] = "OnePlus_new_feeling",
+	[99] = "Nature",
+	[105] = "aw8697_stepable_regulate_RTP_105",
+	[106] = "aw8697_voice_level_bar_edge_RTP_106",
+	[107] = "aw8697_strength_level_bar_edge_RTP_107",
+	[108] = "aw8697_charging_simulation_RTP_108",
+	[110] = "aw8697_fingerprint_effect1_RTP_110",
+	[111] = "aw8697_fingerprint_effect2_RTP_111",
+	[112] = "aw8697_fingerprint_effect3_RTP_112",
+	[113] = "aw8697_fingerprint_effect4_RTP_113",
+	[114] = "aw8697_fingerprint_effect5_RTP_114",
+	[115] = "aw8697_fingerprint_effect6_RTP_115",
+	[116] = "aw8697_fingerprint_effect7_RTP_116",
+	[117] = "aw8697_fingerprint_effect8_RTP_117",
+	[118] = "aw8697_breath_simulation_RTP_118",
+	[122] = "aw8697_voice_assistant_RTP_122",
+	[171] = "Alacrity",
+	[172] = "Amenity",
+	[173] = "Blues",
+	[174] = "Bounce",
+	[175] = "Calm",
+	[176] = "Cloud",
+	[177] = "Cyclotron",
+	[178] = "Distinct",
+	[179] = "Dynamic",
+	[180] = "Echo",
+	[181] = "Expect",
+	[182] = "Fanatical",
+	[183] = "Funky",
+	[186] = "Highlight",
+	[187] = "Idyl",
+	[188] = "Innocence",
+	[189] = "Journey",
+	[190] = "Joyous",
+	[191] = "Lazy",
+	[192] = "Marimba",
+	[193] = "Mystical",
+	[194] = "Old_telephone",
+	[195] = "OnePlus_tune",
+	[196] = "OnePlus_tune_rhythm",
+	[197] = "Optimistic",
+	[198] = "Piano",
+	[199] = "Whirl",
+	[202] = "Eager",
+	[203] = "Ebullition",
+	[204] = "Friendship",
+	[205] = "Jazz_life",
+	[206] = "Sun_glittering",
+	[207] = "Allay",
+	[208] = "Allusion",
+	[209] = "Amiable",
+	[210] = "Blare",
+	[211] = "Blissful",
+	[212] = "Brisk",
+	[213] = "Bubble",
+	[214] = "Cheerful",
+	[215] = "Clear",
+	[216] = "Comely",
+	[217] = "Cozy",
+	[218] = "Ding",
+	[219] = "Effervesce",
+	[220] = "Elegant",
+	[221] = "Free",
+	[222] = "Hallucination",
+	[223] = "Inbound",
+	[224] = "Light",
+	[225] = "Meet",
+	[226] = "Naivety",
+	[227] = "Quickly",
+	[228] = "Rhythm",
+	[229] = "Surprise",
+	[230] = "Twinkle",
+	[232] = "Alarm_clock",
+	[233] = "Beep",
+	[234] = "Breeze",
+	[235] = "Dawn",
+	[236] = "Dream",
+	[237] = "Fluttering",
+	[238] = "Flyer",
+	[239] = "Interesting",
+	[240] = "Leisurely",
+	[241] = "Memory",
+	[242] = "Relieved",
+	[243] = "Ripple",
+	[244] = "Slowly",
+	[245] = "Spring",
+	[246] = "Stars",
+	[247] = "Surging",
+	[248] = "Tactfully",
+	[249] = "The_wind",
+	[250] = "Walking_in_the_rain",
+	[262] = "Climber",
+	[263] = "Chase",
+	[272] = "20ms_RTP",
+	[273] = "40ms_RTP",
+	[274] = "60ms_RTP",
+	[275] = "80ms_RTP",
+	[276] = "100ms_RTP",
+	[277] = "120ms_RTP",
+	[278] = "140ms_RTP",
+	[279] = "160ms_RTP",
+	[280] = "180ms_RTP",
+	[281] = "200ms_RTP",
+	[282] = "220ms_RTP",
+	[283] = "240ms_RTP",
+	[284] = "260ms_RTP",
+	[285] = "280ms_RTP",
+	[286] = "300ms_RTP",
+	[287] = "320ms_RTP",
+	[288] = "340ms_RTP",
+	[289] = "360ms_RTP",
+	[290] = "380ms_RTP",
+	[291] = "400ms_RTP",
+	[292] = "420ms_RTP",
+	[293] = "440ms_RTP",
+	[294] = "460ms_RTP",
+	[295] = "480ms_RTP",
+	[296] = "500ms_RTP",
+};
+
+#define AW8697_RTP_NAME_MAX 64
+
+static unsigned int aw8697_profile_f0(unsigned int f0)
+{
+	/* The OnePlus firmware tables use tenths of a Hz. */
+	return f0 < 1650 || f0 > 1780 ? 1700 : f0;
+}
+
+static const char *aw8697_rtp_filename(unsigned int actuator, unsigned int f0,
+				       unsigned int effect, char *buf)
+{
+	const char *stem;
+
+	if (actuator != 619)
+		return aw8697_rtp_name[effect];
+
+	switch (effect) {
+	case 100 ... 104:
+	case 120 ... 121:
+	case 123 ... 151:
+	case 161 ... 163:
+	case 170:
+		snprintf(buf, AW8697_RTP_NAME_MAX, "aw8697_reserved_%u.bin", effect);
+		return buf;
+	case 200:
+	case 231:
+		return "aw8697_reserved.bin";
+	}
+
+	stem = aw8697_rtp_0619[effect];
+	if (!stem)
+		return aw8697_rtp_name[effect];
+
+	f0 = aw8697_profile_f0(f0);
+	snprintf(buf, AW8697_RTP_NAME_MAX, "%s_%uHz.bin", stem,
+		 f0 <= 1680 ? 166 : f0 <= 1720 ? 170 : 174);
+	return buf;
+}
+
 /* Legacy OOS 11 RTP filenames used as fallback for indices 1..76. */
 static const char *const aw8697_rtp_name_legacy[] = {
 	NULL,
@@ -511,6 +687,7 @@ int haptic_hv_i2c_write_bits(struct aw_haptic *aw_haptic, u8 reg_addr,
 }
 
 static const struct aw_haptic_dts_info guacamole_haptics = {
+	.actuator_id = 1040,
 	.f0_pre = 1700,
 	.f0_coeff = 260,
 	.f0_cali_percent = 7,
@@ -926,23 +1103,27 @@ static void aw8697_rtp_work(struct work_struct *work)
 {
 	struct aw_haptic *haptic = container_of(work, struct aw_haptic, rtp_work);
 	const struct firmware *fw = NULL;
-	unsigned int generation;
+	char buf[AW8697_RTP_NAME_MAX];
+	const char *name;
+	unsigned int f0, generation;
 	unsigned int effect;
 	unsigned int i;
 	int ret;
 
 	mutex_lock(&haptic->lock);
 	effect = haptic->rtp_file_num;
+	f0 = haptic->f0;
 	generation = haptic->rtp_generation;
 	mutex_unlock(&haptic->lock);
 	if (!effect || effect >= ARRAY_SIZE(aw8697_rtp_name))
 		return;
 
-	ret = firmware_request_nowarn(&fw, aw8697_rtp_name[effect], haptic->dev);
+	name = aw8697_rtp_filename(haptic->info.actuator_id, f0, effect, buf);
+	ret = firmware_request_nowarn(&fw, name, haptic->dev);
 	if (ret && effect < ARRAY_SIZE(aw8697_rtp_name_legacy)) {
 		const char *legacy = aw8697_rtp_name_legacy[effect];
 
-		if (legacy && legacy[0] && strcmp(legacy, aw8697_rtp_name[effect]))
+		if (legacy && legacy[0] && strcmp(legacy, name))
 			ret = firmware_request_nowarn(&fw, legacy, haptic->dev);
 	}
 	mutex_lock(&haptic->lock);
@@ -1755,6 +1936,14 @@ static int aw8697_probe(struct i2c_client *i2c)
 	haptic->i2c = i2c;
 	haptic->func = &aw869x_func_list;
 	haptic->info = guacamole_haptics;
+	if (of_property_present(dev->of_node, "oneplus,actuator-id")) {
+		ret = of_property_read_u32(dev->of_node, "oneplus,actuator-id",
+					   &haptic->info.actuator_id);
+		if (ret)
+			return ret;
+		if (haptic->info.actuator_id != 619 && haptic->info.actuator_id != 1040)
+			return dev_err_probe(dev, -EINVAL, "unsupported actuator ID\n");
+	}
 	haptic->bst_pc = AW_BST_PC_L2;
 	haptic->duration = 100;
 	ret = devm_mutex_init(dev, &haptic->i2c_lock);
