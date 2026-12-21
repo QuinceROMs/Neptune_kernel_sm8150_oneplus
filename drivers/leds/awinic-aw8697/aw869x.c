@@ -381,9 +381,10 @@ static void aw869x_set_bst_peak_cur(struct aw_haptic *aw_haptic)
 	}
 }
 
-static void aw869x_set_gain(struct aw_haptic *aw_haptic, u8 gain)
+static int aw869x_set_gain(struct aw_haptic *aw_haptic, u8 gain)
 {
-	haptic_hv_i2c_writes(aw_haptic, AW869X_REG_DATDBG, &gain, AW_I2C_BYTE_ONE);
+	return haptic_hv_i2c_writes(aw_haptic, AW869X_REG_DATDBG, &gain,
+				    AW_I2C_BYTE_ONE);
 }
 
 static void aw869x_set_pwm(struct aw_haptic *aw_haptic, u8 mode)

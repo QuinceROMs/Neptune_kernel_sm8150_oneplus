@@ -1416,6 +1416,18 @@ static ssize_t gain_show(struct device *dev, struct device_attribute *attr,
 	return sysfs_emit(buf, "0x%02x\n", READ_ONCE(haptic->gain));
 }
 
+static int aw8697_apply_gain(struct aw_haptic *haptic, u8 gain)
+{
+	int ret = 0;
+
+	lockdep_assert_held(&haptic->lock);
+	if (!haptic->suspended)
+		ret = haptic->func->set_gain(haptic, aw8697_scale_gain(haptic, gain));
+	if (!ret)
+		haptic->gain = gain;
+	return ret;
+}
+
 static ssize_t gain_store(struct device *dev, struct device_attribute *attr,
 			  const char *buf, size_t count)
 {
@@ -1427,12 +1439,9 @@ static ssize_t gain_store(struct device *dev, struct device_attribute *attr,
 	if (ret)
 		return ret;
 
-	mutex_lock(&haptic->lock);
-	haptic->gain = gain;
-	if (!haptic->suspended)
-		haptic->func->set_gain(haptic, aw8697_scale_gain(haptic, gain));
-	mutex_unlock(&haptic->lock);
-	return count;
+	guard(mutex)(&haptic->lock);
+	ret = aw8697_apply_gain(haptic, gain);
+	return ret ?: count;
 }
 static DEVICE_ATTR_RW(gain);
 
@@ -1447,7 +1456,7 @@ static int aw8697_apply_vmax(struct aw_haptic *haptic, u8 raw, u32 mv)
 {
 	int ret = 0;
 
-	mutex_lock(&haptic->lock);
+	lockdep_assert_held(&haptic->lock);
 	if (!haptic->suspended) {
 		ret = aw8697_set_vmax(haptic, raw);
 		if (!ret)
@@ -1459,7 +1468,6 @@ static int aw8697_apply_vmax(struct aw_haptic *haptic, u8 raw, u32 mv)
 		haptic->vmax_raw = raw;
 		haptic->vmax_mv = mv;
 	}
-	mutex_unlock(&haptic->lock);
 	return ret;
 }
 
@@ -1476,36 +1484,30 @@ static ssize_t vmax_store(struct device *dev, struct device_attribute *attr,
 {
 	struct aw_haptic *haptic = aw8697_from_led(dev);
 	unsigned int val;
-	u32 mv;
-	u8 gain = 0x80;
-	u8 raw;
 	int ret;
 
 	ret = kstrtouint(buf, 0, &val);
 	if (ret)
 		return ret;
-	if (val == 0) {
-		raw = 0;
-		mv = AW8697_VMAX_MIN_MV;
-	} else if (val <= 255U) {
-		gain = clamp_t(unsigned int, DIV_ROUND_CLOSEST(val * 0x80U, 255U),
-			       1U, 0x80U);
-		raw = AW8697_VMAX_RAW_DEFAULT;
-		mv = aw8697_vmax_raw_to_mv(raw);
-	} else if (val <= AW8697_VMAX_MAX_MV) {
-		raw = aw8697_vmax_mv_to_raw(val);
-		mv = val;
-	} else {
+	if (val > AW8697_VMAX_MAX_MV)
 		return -ERANGE;
+
+	guard(mutex)(&haptic->lock);
+	/*
+	 * The OnePlus HAL selects the lowest boost step with level 800,
+	 * then sends 8-bit amplitudes without changing the boost setting.
+	 */
+	if (val <= 255) {
+		ret = aw8697_apply_gain(haptic, val * 0x80 / 255);
+	} else if (val == 800) {
+		ret = aw8697_apply_vmax(haptic, 0, AW8697_VMAX_MIN_MV);
+		if (!ret)
+			ret = aw8697_apply_gain(haptic, 0x30);
+	} else {
+		ret = aw8697_apply_vmax(haptic, aw8697_vmax_mv_to_raw(val), val);
+		if (!ret)
+			ret = aw8697_apply_gain(haptic, 0x80);
 	}
-
-	mutex_lock(&haptic->lock);
-	haptic->gain = gain;
-	if (!haptic->suspended)
-		haptic->func->set_gain(haptic, aw8697_scale_gain(haptic, gain));
-	mutex_unlock(&haptic->lock);
-
-	ret = aw8697_apply_vmax(haptic, raw, mv);
 	return ret ?: count;
 }
 static DEVICE_ATTR_RW(vmax);
@@ -1531,6 +1533,7 @@ static ssize_t vmax_mv_store(struct device *dev, struct device_attribute *attr,
 	if (!mv || mv > AW8697_VMAX_MAX_MV)
 		return -ERANGE;
 
+	guard(mutex)(&haptic->lock);
 	ret = aw8697_apply_vmax(haptic, aw8697_vmax_mv_to_raw(mv), mv);
 	return ret ?: count;
 }
