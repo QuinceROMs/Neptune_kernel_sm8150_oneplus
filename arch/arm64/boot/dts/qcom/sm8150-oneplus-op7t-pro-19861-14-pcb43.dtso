@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+/dts-v1/;
+/plugin/;
+
+#include "sm8150-oneplus-op7t-pro-19861-overlay.dtsi"
+
+/ {
+	model = "SDX55M MTP 19861 43";
+	oem,hw-id = <43>;
+	oplus,pcb_range = <43>;
+};

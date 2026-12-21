@@ -11,10 +11,12 @@ always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-guacamole.dtbo sm8150-oneplus-guaca
 ifeq ($(ONEPLUS_7T_DTB),y)
 dtb-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865.dtb \
 			  sm8150-oneplus-op7t-19801.dtb \
-			  sm8150-oneplus-op7t-19863.dtb
+			  sm8150-oneplus-op7t-19863.dtb \
+			  sm8150-oneplus-op7t-pro-19861.dtb
 DTC_FLAGS_sm8150-oneplus-op7t-18865 += -@
 DTC_FLAGS_sm8150-oneplus-op7t-19801 += -@
 DTC_FLAGS_sm8150-oneplus-op7t-19863 += -@
+DTC_FLAGS_sm8150-oneplus-op7t-pro-19861 += -@
 always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865-evt-second.dtbo \
 			     sm8150-oneplus-op7t-18865-evt.dtbo \
 			     sm8150-oneplus-op7t-18865-t0.dtbo \
@@ -22,7 +24,12 @@ always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865-evt-second.dtbo \
 			     sm8150-oneplus-op7t-19801-t0.dtbo \
 			     sm8150-oneplus-op7t-19863-evt-second.dtbo \
 			     sm8150-oneplus-op7t-19863-evt.dtbo \
-			     sm8150-oneplus-op7t-19863-t0.dtbo
+			     sm8150-oneplus-op7t-19863-t0.dtbo \
+			     sm8150-oneplus-op7t-pro-19861-10-pcb41-42.dtbo \
+			     sm8150-oneplus-op7t-pro-19861-11-pcb53-54.dtbo \
+			     sm8150-oneplus-op7t-pro-19861-12-pcb44-45.dtbo \
+			     sm8150-oneplus-op7t-pro-19861-13-pcb51-52.dtbo \
+			     sm8150-oneplus-op7t-pro-19861-14-pcb43.dtbo
 endif
 else
 dtb-$(CONFIG_ARCH_QCOM)	+= apq8016-sbc.dtb
