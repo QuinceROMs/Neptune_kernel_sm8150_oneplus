@@ -25,6 +25,7 @@
 #include <linux/property.h>
 #include <linux/rmi.h>
 #include <linux/slab.h>
+#include <linux/timekeeping.h>
 #include <linux/uaccess.h>
 #include <linux/unaligned.h>
 #include "rmi_driver.h"
@@ -59,6 +60,11 @@ struct rmi_s3706 {
 	u8 default_noise;
 	bool blanked;
 	bool gesture_mode;
+	u64 resume_ns;
+	u64 tap_ns;
+	u16 tap_x;
+	u16 tap_y;
+	bool tap_position_missing;
 	bool hold_armed;
 	bool down;
 	u16 fp_x;
@@ -738,6 +744,12 @@ static int s3706_sync(struct rmi_s3706 *ts, bool suspend)
 	return ret;
 }
 
+static void s3706_clear_taps(struct rmi_s3706 *ts)
+{
+	ts->resume_ns = 0;
+	ts->tap_ns = 0;
+}
+
 static int s3706_panel_notify(struct notifier_block *nb, unsigned long event, void *data)
 {
 	struct rmi_s3706 *ts = container_of(nb, struct rmi_s3706, panel);
@@ -747,6 +759,8 @@ static int s3706_panel_notify(struct notifier_block *nb, unsigned long event, vo
 	if (ts != s3706_active)
 		return NOTIFY_DONE;
 	ts->blanked = event != MSM_DPU_PANEL_ON;
+	if (!ts->blanked)
+		s3706_clear_taps(ts);
 	if (!ts->suspended) {
 		ret = s3706_sync(ts, false);
 		if (ret)
@@ -820,6 +834,44 @@ static void s3706_emit_key(struct input_dev *input, unsigned int key)
 	input_sync(input);
 }
 
+void rmi_s3706_resume_irq(struct rmi_device *rmi_dev)
+{
+	struct rmi_s3706 *ts = rmi_dev->xport->s3706;
+
+	/* A pending F12 interrupt can run before the F01 resume callback. */
+	guard(mutex)(&s3706_lock);
+	if (ts == s3706_active && ts->gesture_mode)
+		ts->resume_ns = ktime_get_boottime_ns();
+}
+
+static bool s3706_double_tap(struct rmi_s3706 *ts, const u16 *xy, bool empty)
+{
+	u64 now = ktime_get_boottime_ns();
+	u64 elapsed = now - ts->tap_ns;
+	bool match;
+
+	if (abs(ts->tap_x - xy[0]) < 150 && abs(ts->tap_y - xy[1]) < 200)
+		match = elapsed < 500 * NSEC_PER_MSEC;
+	else
+		match = ts->tap_position_missing && elapsed >= 40 * NSEC_PER_MSEC &&
+			elapsed <= 300 * NSEC_PER_MSEC &&
+			xy[0] <= input_abs_get_max(ts->input, ABS_MT_POSITION_X) &&
+			xy[1] <= input_abs_get_max(ts->input, ABS_MT_POSITION_Y);
+
+	if (ts->tap_ns && match) {
+		ts->tap_ns = 0;
+		return true;
+	}
+
+	ts->tap_ns = now;
+	ts->tap_x = xy[0];
+	ts->tap_y = xy[1];
+	/* F51 can return six empty points in the first doze interval after resume. */
+	ts->tap_position_missing = empty && ts->resume_ns &&
+				   now - ts->resume_ns <= 30 * NSEC_PER_MSEC;
+	return false;
+}
+
 static void s3706_report_gesture(struct rmi_s3706 *ts, const u8 *event)
 {
 	struct rmi_device *rmi_dev = ts->xport->rmi_dev;
@@ -828,15 +880,24 @@ static void s3706_report_gesture(struct rmi_s3706 *ts, const u8 *event)
 	u16 xy[12];
 
 	if (!s3706_settings.enabled || s3706_settings.pocket ||
-	    rmi_read_block(rmi_dev, ts->f51_data, points, sizeof(points)))
+	    rmi_read_block(rmi_dev, ts->f51_data, points, sizeof(points))) {
+		ts->tap_ns = 0;
 		return;
+	}
 
 	id = s3706_gesture_id(event, points[24]);
+	for (i = 0; i < ARRAY_SIZE(xy); i++)
+		xy[i] = get_unaligned_le16(points + 2 * i);
+
+	if (id == S3706_SINGLE_TAP && (s3706_settings.gestures & BIT(S3706_DOUBLE_TAP))) {
+		if (s3706_double_tap(ts, xy, !memchr_inv(xy, 0, sizeof(xy))))
+			id = S3706_DOUBLE_TAP;
+	} else if (id) {
+		ts->tap_ns = 0;
+	}
 	if (!id || !s3706_keycodes[id] || !(s3706_settings.gestures & BIT(id)))
 		return;
 
-	for (i = 0; i < ARRAY_SIZE(xy); i++)
-		xy[i] = get_unaligned_le16(points + 2 * i);
 	clockwise = (points[24] & BIT(4)) ? 1 : (points[24] & BIT(5)) ? 0 : 2;
 	scnprintf(ts->coordinate, sizeof(ts->coordinate),
 		  "%u,%u:%u,%u:%u,%u:%u,%u:%u,%u:%u,%u:%u,%u\n",
@@ -861,12 +922,15 @@ bool rmi_s3706_attention(struct rmi_device *rmi_dev)
 	if (!ts->gesture_mode && !ts->hold_armed)
 		return ts->blanked;
 
-	if (!rmi_read_block(rmi_dev, ts->f12_data + S3706_F12_DATA4, event, sizeof(event))) {
-		if (ts->hold_armed && (event[0] == S3706_HOLD_DOWN || event[0] == S3706_HOLD_UP))
-			s3706_hold_irq(ts, event[0] == S3706_HOLD_DOWN);
-		else if (ts->gesture_mode)
-			s3706_report_gesture(ts, event);
+	if (rmi_read_block(rmi_dev, ts->f12_data + S3706_F12_DATA4, event, sizeof(event))) {
+		ts->tap_ns = 0;
+	} else if (ts->hold_armed && (event[0] == S3706_HOLD_DOWN || event[0] == S3706_HOLD_UP)) {
+		ts->tap_ns = 0;
+		s3706_hold_irq(ts, event[0] == S3706_HOLD_DOWN);
+	} else if (ts->gesture_mode) {
+		s3706_report_gesture(ts, event);
 	}
+	ts->resume_ns = 0;
 	return ts->gesture_mode || ts->blanked;
 }
 
@@ -1086,6 +1150,9 @@ static ssize_t s3706_control_write(struct file *file, const char __user *buf,
 			return ret;
 		}
 	}
+	if (s3706_active && (!cfg->enabled || cfg->pocket ||
+			      !(cfg->gestures & BIT(S3706_DOUBLE_TAP))))
+		s3706_clear_taps(s3706_active);
 	return len;
 }
 
@@ -1204,6 +1271,7 @@ int rmi_s3706_bind(struct rmi_device *rmi_dev, struct input_dev *input)
 	if (data->f34_container)
 		ts->f34_control = data->f34_container->fd.control_base_addr;
 	ts->suspended = false;
+	s3706_clear_taps(ts);
 	s3706_active = ts;
 	input->name = "touchpanel";
 	for (i = 0; i < ARRAY_SIZE(s3706_keycodes); i++)
@@ -1233,6 +1301,7 @@ void rmi_s3706_restore(struct rmi_device *rmi_dev)
 		return;
 
 	/* F01 configuration restores defaults at probe and after reset. */
+	s3706_clear_taps(ts);
 	s3706_report_hold(ts, false);
 	ts->restore = true;
 	ret = s3706_sync(ts, ts->suspended);

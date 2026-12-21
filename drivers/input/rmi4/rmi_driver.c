@@ -935,6 +935,8 @@ void rmi_enable_irq(struct rmi_device *rmi_dev, bool clear_wake)
 	if (data->enabled)
 		goto out;
 
+	if (clear_wake && rmi_s3706_present(rmi_dev))
+		rmi_s3706_resume_irq(rmi_dev);
 	enable_irq(irq);
 	data->enabled = true;
 	if (clear_wake && device_may_wakeup(rmi_dev->xport->dev)) {

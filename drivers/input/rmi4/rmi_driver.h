@@ -109,6 +109,7 @@ void rmi_s3706_exit(void);
 int rmi_s3706_prepare(struct rmi_transport_dev *xport);
 int rmi_s3706_bind(struct rmi_device *rmi_dev, struct input_dev *input);
 bool rmi_s3706_attention(struct rmi_device *rmi_dev);
+void rmi_s3706_resume_irq(struct rmi_device *rmi_dev);
 void rmi_s3706_restore(struct rmi_device *rmi_dev);
 int rmi_s3706_pm(struct rmi_device *rmi_dev, bool suspend);
 static inline bool rmi_s3706_present(struct rmi_device *rmi_dev)
@@ -128,6 +129,7 @@ static inline int rmi_s3706_bind(struct rmi_device *rmi_dev, struct input_dev *i
 	return 0;
 }
 
+static inline void rmi_s3706_resume_irq(struct rmi_device *rmi_dev) {}
 static inline void rmi_s3706_restore(struct rmi_device *rmi_dev) {}
 
 static inline bool rmi_s3706_attention(struct rmi_device *rmi_dev)
