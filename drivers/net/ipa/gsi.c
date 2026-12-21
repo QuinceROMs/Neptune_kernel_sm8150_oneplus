@@ -1345,8 +1345,10 @@ static void gsi_isr_gp_int1(struct gsi *gsi)
 	 * Similarly, we could get an error back when updating flow control
 	 * on a channel because it's not in the proper state.
 	 *
-	 * In either case, we silently ignore a INCORRECT_CHANNEL_STATE
-	 * error if we receive it.
+	 * On IPA v4.1 the only generic command is HALT. A modem
+	 * channel that was never allocated needs no further action.
+	 * Keep reporting invalid channels on versions that also use
+	 * generic commands for allocation or flow control.
 	 */
 	reg = gsi_reg(gsi, CNTXT_SCRATCH_0);
 	val = ioread32(gsi->virt + reg_offset(reg));
@@ -1362,6 +1364,12 @@ static void gsi_isr_gp_int1(struct gsi *gsi)
 		gsi->result = -EAGAIN;
 		break;
 
+	case GENERIC_EE_INCORRECT_CHANNEL:
+		if (gsi->version == IPA_VERSION_4_1) {
+			gsi->result = 0;
+			break;
+		}
+		fallthrough;
 	default:
 		dev_err(gsi->dev, "global INT1 generic result %u\n", result);
 		gsi->result = -EIO;
