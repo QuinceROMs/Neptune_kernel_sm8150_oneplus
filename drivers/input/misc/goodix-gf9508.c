@@ -1215,8 +1215,15 @@ EXPORT_SYMBOL_GPL(devm_gf9508_get);
 static ssize_t gf9508_proc_fp_id_read(struct file *file, char __user *buf,
 				      size_t count, loff_t *ppos)
 {
-	const char *fp_id = of_machine_is_compatible("oneplus,guacamoleb") ?
-			    "G_OPTICAL_18857_G2_4" : "G_OPTICAL_18821_G2_4";
+	const char *fp_id;
+
+	if (of_machine_is_compatible("oneplus,hotdog") ||
+	    of_machine_is_compatible("oneplus,hotdogb"))
+		fp_id = "G_OPTICAL_18865_G3";
+	else if (of_machine_is_compatible("oneplus,guacamoleb"))
+		fp_id = "G_OPTICAL_18857_G2_4";
+	else
+		fp_id = "G_OPTICAL_18821_G2_4";
 
 	return simple_read_from_buffer(buf, count, ppos, fp_id, strlen(fp_id));
 }
