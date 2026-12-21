@@ -1281,6 +1281,14 @@ static int qcom_pas_probe(struct platform_device *pdev)
 	if (desc->early_boot)
 		pas->rproc->state = RPROC_DETACHED;
 
+	if (guacamole_slpi) {
+		ret = guacamole_prepare_slpi();
+		if (ret == -EPROBE_DEFER)
+			goto remove_ssr_sysmon;
+		if (ret)
+			dev_warn(pas->dev, "SLPI sensor configuration unavailable: %d\n", ret);
+	}
+
 	ret = rproc_add(rproc);
 	if (ret)
 		goto remove_ssr_sysmon;

@@ -47,6 +47,7 @@ static inline struct input_dev *guacamole_pon_input(struct device *parent)
 
 struct devfreq_dev_profile;
 
+int guacamole_prepare_slpi(void);
 int guacamole_sm8150_revision(void);
 int guacamole_bw_table(struct device *dev, bool ddr, struct devfreq_dev_profile *profile);
 int guacamole_select_iommus(struct device_node *parent);
