@@ -964,6 +964,15 @@ config DRM_PANEL_SAMSUNG_LTL106HL02
 	  To compile this driver as a module, choose M here: the module
 	  will be called panel-samsung-ltl106hl02.
 
+config DRM_PANEL_SAMSUNG_SOFEF03F
+	tristate "Samsung SOFEF03F panel for the OnePlus 7T"
+	depends on DRM_PANEL_SAMSUNG_ONEPLUS_DSC
+	help
+	  Enable the OnePlus 7T command-mode AMOLED panel at 1080x2400
+	  and 60 Hz with Display Stream Compression and DCS brightness.
+	  This driver supports the fixed 60 Hz mode only. To build it
+	  as a module, choose M here. The module is panel-samsung-sofef03f.
+
 config DRM_PANEL_SAMSUNG_ONEPLUS_DSC
 	tristate "Samsung panels for the OnePlus 7 and 7 Pro"
 	depends on GPIOLIB && OF && REGULATOR
