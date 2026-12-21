@@ -83,13 +83,13 @@ config RMI4_F12
 	  provides mouse input.
 
 config RMI4_S3706
-	bool "OnePlus 7 Synaptics S3706B controller support"
+	bool "OnePlus 7 and 7T Synaptics S3706 controller support"
 	depends on RMI4_F12 && RMI4_I2C
 	depends on INPUT_GOODIX_GF9508 && DRM_PANEL_SAMSUNG_ONEPLUS_DSC
 	depends on DRM_PANEL_SAMSUNG_ONEPLUS_DSC=y || RMI4_CORE=m
 	help
-	  Support OnePlus 7 touch controls and read-only verification of
-	  the S3706B controller firmware. The driver reports gesture
+	  Support OnePlus 7 and 7T touch controls and read-only verification of
+	  the S3706A and S3706B controller firmware. The driver reports gesture
 	  and fingerprint events through Android input interfaces.
 	  Firmware checking leaves the controller flash untouched.
 
