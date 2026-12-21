@@ -687,6 +687,7 @@ enum smb5_charge_guard_state {
  * @therm:		Battery charge temperature region and active limits
  * @batt_limits:	Board battery current limits
  * @curve:		Cell and display charging curves for this pack
+ * @max_icl_ua:		Board USB input current ceiling in microamps
  * @max_fcc_ua:		Maximum battery fast-charge current in microamps
  * @max_fv_uv:		Maximum battery float voltage in microvolts
  * @usb_conn_limit_ua:	Connector limit on both input and cell current
@@ -755,6 +756,7 @@ struct smb_chip {
 	struct smb5_therm_state therm;
 	const struct smb5_battery_limits *batt_limits;
 	const struct smb5_charge_curve *curve;
+	unsigned int max_icl_ua;
 	unsigned int max_fcc_ua;
 	unsigned int max_fv_uv;
 	unsigned int usb_conn_limit_ua;
@@ -1827,6 +1829,23 @@ static unsigned int smb5_panel_icl_ua(const struct smb_chip *chip)
 	return SMB5_PANEL_ON_ICL_UA;
 }
 
+static int smb5_read_input_limit(struct smb_chip *chip)
+{
+	const char *prop = "input-current-limit-microamp";
+	u32 ua;
+
+	if (!device_property_present(chip->dev, prop))
+		return 0;
+
+	if (device_property_count_u32(chip->dev, prop) != 1 ||
+	    device_property_read_u32(chip->dev, prop, &ua) ||
+	    ua < SDP_CURRENT_UA || ua > SMB5_ICL_MAX_UA || ua % SMB5_ICL_STEP_UA)
+		return -EINVAL;
+
+	chip->max_icl_ua = ua;
+	return 0;
+}
+
 static unsigned int smb5_limit_input_ua(struct smb_chip *chip, unsigned int ua)
 {
 	lockdep_assert_held(&chip->dash_icl.lock);
@@ -1836,7 +1855,7 @@ static unsigned int smb5_limit_input_ua(struct smb_chip *chip, unsigned int ua)
 	if (chip->usb_therm_fault || !chip->usb_conn_sampled || !chip->therm.sampled ||
 	    chip->therm.inhibit || chip->vbus_ov)
 		ua = min_t(unsigned int, ua, SDP_CURRENT_UA);
-	ua = min(ua, chip->therm.board_ua);
+	ua = min3(ua, chip->therm.board_ua, chip->max_icl_ua);
 	return min3(ua, smb5_panel_icl_ua(chip), chip->usb_conn_limit_ua);
 }
 
@@ -2998,6 +3017,7 @@ int qcom_smb5_hold_dash_input(struct power_supply *psy, struct device *owner)
 
 	limit->source_changed = false;
 	limit->retries = SMB5_DASH_RESTORE_RETRIES;
+	effective_ua = min(effective_ua, chip->max_icl_ua);
 	limit->applied = min3(limit->previous, effective_ua / SMB5_ICL_STEP_UA,
 			      (unsigned int)(SMB5_DASH_ICL_UA / SMB5_ICL_STEP_UA));
 	if (limit->applied < limit->previous) {
@@ -5912,6 +5932,7 @@ static int smb_probe(struct platform_device *pdev)
 	chip->otg_switch = true;
 	chip->is_guacamole = oneplus_sm8150_machine();
 	chip->batt_limits = smb5_board_limits();
+	chip->max_icl_ua = UINT_MAX;
 	chip->max_fcc_ua = chip->batt_limits->max_fcc_ua;
 	chip->max_fv_uv = SMB5_FLOAT_VOLTAGE_DEFAULT_UV;
 	chip->usb_conn_limit_ua = UINT_MAX;
@@ -5948,6 +5969,10 @@ static int smb_probe(struct platform_device *pdev)
 
 	if (chip->match->monitor_input) {
 		if (chip->is_guacamole) {
+			rc = smb5_read_input_limit(chip);
+			if (rc)
+				return dev_err_probe(chip->dev, rc, "Invalid USB input limit\n");
+
 			chip->usb_vbus_cutoff = devm_gpiod_get_optional(chip->dev, "usb-vbus-cutoff",
 								      GPIOD_OUT_LOW);
 			if (IS_ERR(chip->usb_vbus_cutoff))
