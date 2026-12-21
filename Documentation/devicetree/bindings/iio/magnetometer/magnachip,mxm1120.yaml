@@ -14,7 +14,16 @@ properties:
     const: magnachip,mxm1120
 
   reg:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
+    description: |
+      Sensor address and optional alternate IST8801 address for OnePlus
+      7T boards populated with either part on the same supply and IRQ.
+
+  reg-names:
+    items:
+      - const: mxm1120
+      - const: ist8801
 
   interrupts:
     maxItems: 1
@@ -35,6 +44,17 @@ required:
   - compatible
   - reg
   - vdd-supply
+
+if:
+  required: [reg-names]
+then:
+  properties:
+    reg:
+      minItems: 2
+else:
+  properties:
+    reg:
+      maxItems: 1
 
 additionalProperties: false
 
