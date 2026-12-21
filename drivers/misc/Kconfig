@@ -637,6 +637,7 @@ config ONEPLUS_PROJECT_INFO
 	bool "OnePlus 7 series project_info and devinfo compatibility"
 	depends on ARCH_QCOM || COMPILE_TEST
 	depends on SYSFS
+	select RTC_LIB
 	help
 	  Expose the legacy /sys/project_info and /proc/devinfo interfaces
 	  expected by OnePlus 7 series Android userspace services. Hardware

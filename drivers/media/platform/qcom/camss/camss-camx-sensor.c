@@ -6,6 +6,7 @@
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/pid.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
@@ -32,8 +33,6 @@
 #define GUAC_ULTRA_VENDOR_REG	0x0000
 #define GUAC_MAIN_VENDOR_REG	0x0000
 #define GUAC_TELE_VENDOR_REG	0x1000
-#define GUAC_VENDOR_SEMCO	3
-#define GUAC_VENDOR_OFILM	6
 
 struct camx_vendor_match {
 	u16 reg;

@@ -34,6 +34,16 @@ enum guacamole_headset_switch {
 	GUACAMOLE_SW_HPHR_OVERCURRENT = 0x11,
 };
 
+#define GUAC_VENDOR_SUNNY	1
+#define GUAC_VENDOR_SEMCO	3
+#define GUAC_VENDOR_OFILM	6
+
+#if IS_ENABLED(CONFIG_ONEPLUS_PROJECT_INFO)
+void oneplus_camera_module_info(bool front, const u8 *data, size_t len);
+#else
+static inline void oneplus_camera_module_info(bool front, const u8 *data, size_t len) {}
+#endif
+
 struct input_dev;
 
 #if IS_REACHABLE(CONFIG_POWER_RESET_QCOM_PON)

@@ -28,6 +28,7 @@
 #include <linux/oneplus/guacamole.h>
 #include <linux/platform_device.h>
 #include <linux/proc_fs.h>
+#include <linux/rtc.h>
 #include <linux/seq_file.h>
 #include <linux/sizes.h>
 #include <linux/slab.h>
@@ -37,6 +38,7 @@
 #include <linux/sysfs.h>
 #include <linux/types.h>
 #include <linux/uaccess.h>
+#include <linux/unaligned.h>
 
 #include <dt-bindings/arm/qcom,ids.h>
 #include <media/v4l2-subdev.h>
@@ -703,6 +705,71 @@ PROJECT_INFO_CAMERA(second_r_camera, pinfo.guacamoleb ? "galaxycore,gc5035" :
 		    pinfo.guacamoleb ? "GalaxyCore" : "Samsung");
 PROJECT_INFO_CAMERA(third_r_camera, "oneplus,guacamole-imx481", "imx481", "Sony");
 
+struct camera_module_info {
+	struct kobj_attribute attr;
+	const char *vendor;
+	unsigned int date;
+};
+
+static ssize_t camera_module_show(struct kobject *kobj, struct kobj_attribute *attr,
+				  char *buf)
+{
+	struct camera_module_info *info = container_of(attr, struct camera_module_info, attr);
+
+	guard(mutex)(&pinfo.lock);
+	if (!info->vendor)
+		return sysfs_emit(buf, "VER:\tN/A\nMANU:\tN/A\n");
+
+	return sysfs_emit(buf, "VER:\t%s\nMANU:\t%08u\n", info->vendor, info->date);
+}
+
+static struct camera_module_info rear_module = {
+	.attr = __ATTR(r_module, 0444, camera_module_show, NULL),
+};
+
+static struct camera_module_info front_module = {
+	.attr = __ATTR(f_module, 0444, camera_module_show, NULL),
+};
+
+void oneplus_camera_module_info(bool front, const u8 *data, size_t len)
+{
+	struct camera_module_info *info = front ? &front_module : &rear_module;
+	unsigned int century, year, month, day;
+	const char *name;
+	u16 vendor, sensor;
+
+	if (len < 8)
+		return;
+
+	vendor = get_unaligned_le16(data);
+	sensor = get_unaligned_le16(data + 6);
+	if (front && sensor == 0x55 && vendor == GUAC_VENDOR_SUNNY)
+		name = "SUNNY";
+	else if (!front && sensor == 0x56 && vendor == GUAC_VENDOR_SEMCO)
+		name = "SEMCO";
+	else if (!front && sensor == 0x56 && vendor == GUAC_VENDOR_OFILM)
+		name = "OFILM";
+	else
+		return;
+
+	/* SEMCO stores the two decimal year fields in reverse order. */
+	century = vendor == GUAC_VENDOR_SEMCO ? data[5] : data[4];
+	year = vendor == GUAC_VENDOR_SEMCO ? data[4] : data[5];
+	month = data[3];
+	day = data[2];
+	if (century != 20 || year > 99 || !month || month > 12)
+		return;
+	year += century * 100;
+	if (!day || day > rtc_month_days(month - 1, year))
+		return;
+
+	guard(mutex)(&pinfo.lock);
+	if (!info->vendor) {
+		info->vendor = name;
+		info->date = year * 10000 + month * 100 + day;
+	}
+}
+
 static const char *project_info_touch_model(void)
 {
 	return oneplus_sm8150_has_s3706() ? "S3706" : "SY761";
@@ -734,8 +801,6 @@ static struct kobj_attribute comp_attr_##_name =			\
 PROJECT_INFO_COMP_STATIC(emmc, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(r_ois, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(second_r_ois, "N/A", "N/A");
-PROJECT_INFO_COMP_STATIC(r_module, "N/A", "N/A");
-PROJECT_INFO_COMP_STATIC(f_module, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(tp, project_info_touch_model(), project_info_touch_model());
 PROJECT_INFO_COMP_STATIC(lcd, of_machine_is_compatible("oneplus,hotdogb") ?
 			 "SOFEF03F" : pinfo.guacamoleb ? "S6E3FC2X01" : "DSC", "SAMSUNG");
@@ -759,8 +824,8 @@ static struct attribute *component_info_attrs[] = {
 	&comp_attr_third_r_camera.attr,
 	&comp_attr_r_ois.attr,
 	&comp_attr_second_r_ois.attr,
-	&comp_attr_r_module.attr,
-	&comp_attr_f_module.attr,
+	&rear_module.attr.attr,
+	&front_module.attr.attr,
 	&comp_attr_tp.attr,
 	&comp_attr_lcd.attr,
 	&comp_attr_wcn.attr,

@@ -8,6 +8,7 @@
 #include <linux/module.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/pm_runtime.h>
 #include <linux/sched/signal.h>
 #include <linux/sizes.h>
@@ -304,6 +305,11 @@ static bool camx_eeprom_power_matches(const struct camx_eeprom_layout *layout,
 		       up - sizeof(__le32));
 }
 
+static bool camx_eeprom_is_imx520(const struct camss_camx_eeprom *eeprom)
+{
+	return eeprom->front_module && eeprom->addr == IMX520_GUACAMOLEB_EEPROM_ADDR;
+}
+
 static int camx_eeprom_validate(struct camss_camx_eeprom *eeprom,
 			       struct cam_crm_memory *mem, const struct camx_cmd_buf cmd[2],
 			       enum camx_sensor_slot *sensor)
@@ -324,7 +330,7 @@ static int camx_eeprom_validate(struct camss_camx_eeprom *eeprom,
 		layout = &camx_guacamoleb_main;
 	} else if (*sensor == CAMX_DEPTH_SLOT) {
 		layout = &camx_guacamoleb_depth;
-	} else if (eeprom->front_module && eeprom->addr == IMX520_GUACAMOLEB_EEPROM_ADDR) {
+	} else if (camx_eeprom_is_imx520(eeprom)) {
 		layout = &camx_imx520;
 	} else {
 		if (*sensor == CAMX_MAIN_SLOT && cmd[1].length < sizeof(*map))
@@ -435,6 +441,10 @@ static int camx_eeprom_configure(struct camss_camx_eeprom *eeprom,
 			ret = sync_ret;
 	}
 	cam_crm_mem_put(buffer);
+
+	if (!ret && (sensor == CAMX_MAIN_SLOT ||
+		     (sensor == CAMX_FRONT_SLOT && !camx_eeprom_is_imx520(eeprom))))
+		oneplus_camera_module_info(sensor == CAMX_FRONT_SLOT, data, length);
 
 	return ret;
 }
