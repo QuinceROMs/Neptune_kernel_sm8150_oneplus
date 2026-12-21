@@ -11,6 +11,7 @@
 
 /* The fixed front camera uses the vibrator IRQ pad for its supply. */
 &aw8697 {
+	/delete-property/ oneplus,actuator-id;
 	status = "disabled";
 };
 
