@@ -1098,6 +1098,14 @@ properties:
 
       - items:
           - enum:
+              - oneplus,hotdog
+              - oneplus,hotdogb
+          - const: oneplus,sm8150
+          - const: qcom,sm8150p
+          - const: qcom,sm8150
+
+      - items:
+          - enum:
               - microsoft,surface-duo
               - oneplus,guacamole
               - qcom,sm8150-hdk
@@ -1266,14 +1274,21 @@ properties:
   oplus,dtsi_no:
     $ref: /schemas/types.yaml#/definitions/uint32
     description: Hardware project selected by the OxygenOS bootloader.
-    enum: [18821, 18857]
+    enum: [18821, 18857, 18865, 19801, 19863]
 
   oplus,pcb_range:
     $ref: /schemas/types.yaml#/definitions/uint32-array
-    description: Inclusive PCB revision bounds used for board selection.
-    items:
-      - enum: [0, 12]
-      - const: 55
+    description: PCB revision range with an exclusive upper bound.
+    oneOf:
+      - items:
+          - const: 0
+          - enum: [12, 55]
+      - items:
+          - const: 12
+          - enum: [43, 55]
+      - items:
+          - const: 43
+          - const: 55
 
   qcom,msm-id:
     $ref: /schemas/types.yaml#/definitions/uint32-matrix
