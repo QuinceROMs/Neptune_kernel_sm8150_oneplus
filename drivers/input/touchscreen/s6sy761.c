@@ -306,7 +306,7 @@ struct s6sy761_data {
 
 	u16 devid;
 	u8 tx_channel;
-	bool guacamole;
+	bool oneplus;
 	bool powered;
 	bool vdd_enabled;
 	bool suspended;
@@ -461,7 +461,7 @@ static void s6sy761_report_coordinates(struct s6sy761_data *sdata,
 	input_report_abs(sdata->input, ABS_MT_POSITION_X, x);
 	input_report_abs(sdata->input, ABS_MT_POSITION_Y, y);
 	input_report_abs(sdata->input, ABS_MT_TOUCH_MAJOR, major);
-	if (sdata->guacamole) {
+	if (sdata->oneplus) {
 		input_report_abs(sdata->input, ABS_MT_WIDTH_MAJOR, major);
 	} else {
 		input_report_abs(sdata->input, ABS_MT_TOUCH_MINOR, minor);
@@ -748,7 +748,7 @@ static bool s6sy761_matches_tap(struct s6sy761_data *sdata, ktime_t now, u16 x, 
 		return false;
 
 	/* The OnePlus pairing window is smaller than the allowed finger motion. */
-	if (oneplus_sm8150_machine())
+	if (sdata->oneplus)
 		return dx < 150 && dy < 200;
 
 	return dx < S6SY761_TAP_SLOP_X && dy < S6SY761_TAP_SLOP_Y;
@@ -1454,7 +1454,7 @@ static int s6sy761_power_on(struct s6sy761_data *sdata)
 	ret = s6sy761_disable_supplies(sdata);
 	if (ret)
 		return ret;
-	if (oneplus_sm8150_machine()) {
+	if (sdata->oneplus) {
 		ret = regulator_enable(supplies[S6SY761_REGULATOR_VDD].consumer);
 		if (ret)
 			return ret;
@@ -1658,18 +1658,16 @@ static void s6sy761_restore_proximity(struct s6sy761_data *sdata, bool panel_on)
 
 static void s6sy761_restore_runtime_modes(struct s6sy761_data *sdata, bool panel_on)
 {
-	bool oneplus = oneplus_sm8150_machine();
-
 	s6sy761_program_refresh_rate(sdata, oneplus_panel_get_refresh_rate());
 	s6sy761_restore_proximity(sdata, panel_on);
-	if (panel_on && oneplus) {
+	if (panel_on && sdata->oneplus) {
 		int ret = s6sy761_apply_edge_limit(sdata, sdata->rotation);
 
 		if (ret)
 			dev_warn_ratelimited(&sdata->client->dev,
 					     "failed to restore grip mode: %d\n", ret);
 	}
-	if (panel_on && (sdata->game_mode || oneplus)) {
+	if (panel_on && (sdata->game_mode || sdata->oneplus)) {
 		int ret = s6sy761_program_game(sdata, sdata->game_mode);
 
 		if (ret)
@@ -3247,6 +3245,7 @@ static int s6sy761_probe(struct i2c_client *client)
 
 	i2c_set_clientdata(client, sdata);
 	sdata->client = client;
+	sdata->oneplus = oneplus_sm8150_machine();
 	sdata->reset_gpio = devm_gpiod_get_optional(&client->dev, "reset",
 						    GPIOD_ASIS);
 	if (IS_ERR(sdata->reset_gpio))
@@ -3299,9 +3298,8 @@ static int s6sy761_probe(struct i2c_client *client)
 	if (!sdata->input)
 		return -ENOMEM;
 
-	sdata->guacamole = of_machine_is_compatible("oneplus,guacamole");
-	sdata->input->name = sdata->guacamole ? "touchpanel" : S6SY761_DEV_NAME;
-	if (!sdata->guacamole)
+	sdata->input->name = sdata->oneplus ? "touchpanel" : S6SY761_DEV_NAME;
+	if (!sdata->oneplus)
 		sdata->input->id.bustype = BUS_I2C;
 	sdata->input->open = s6sy761_input_open;
 	sdata->input->close = s6sy761_input_close;
@@ -3309,7 +3307,7 @@ static int s6sy761_probe(struct i2c_client *client)
 	input_set_abs_params(sdata->input, ABS_MT_POSITION_X, 0, max_x, 0, 0);
 	input_set_abs_params(sdata->input, ABS_MT_POSITION_Y, 0, max_y, 0, 0);
 	input_set_abs_params(sdata->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
-	if (sdata->guacamole) {
+	if (sdata->oneplus) {
 		input_set_capability(sdata->input, EV_KEY, BTN_TOUCH);
 		input_set_capability(sdata->input, EV_ABS, ABS_MT_WIDTH_MAJOR);
 		__set_bit(INPUT_PROP_DIRECT, sdata->input->propbit);
@@ -3325,8 +3323,8 @@ static int s6sy761_probe(struct i2c_client *client)
 		dev_warn(&client->dev, "missing multitouch position limits\n");
 	}
 
-	/* Guacamole exposes ten MT slots without single-touch axes. */
-	if (sdata->guacamole)
+	/* OnePlus panels expose ten MT slots without single-touch axes. */
+	if (sdata->oneplus)
 		err = input_mt_init_slots(sdata->input, S6SY761_MAX_FINGERS, 0);
 	else
 		err = input_mt_init_slots(sdata->input, sdata->tx_channel, INPUT_MT_DIRECT);
@@ -3346,7 +3344,7 @@ static int s6sy761_probe(struct i2c_client *client)
 		return err;
 
 	/* The vendor keypad node has no separate keys on this panel. */
-	if (sdata->guacamole) {
+	if (sdata->oneplus) {
 		struct input_dev *keypad = devm_input_allocate_device(&client->dev);
 
 		if (!keypad)
@@ -3364,7 +3362,7 @@ static int s6sy761_probe(struct i2c_client *client)
 		if (!input)
 			return -ENOMEM;
 		input->name = "touchpanel_ps";
-		if (!sdata->guacamole)
+		if (!sdata->oneplus)
 			input->id.bustype = BUS_I2C;
 		input_set_capability(input, EV_MSC, MSC_RAW);
 		err = input_register_device(input);
