@@ -41,16 +41,6 @@ static void aw869x_play_go(struct aw_haptic *aw_haptic, bool flag)
 	}
 }
 
-static u8 aw869x_get_glb_state(struct aw_haptic *aw_haptic)
-{
-	u8 state = 0;
-
-	haptic_hv_i2c_reads(aw_haptic, AW869X_REG_GLB_STATE, &state, AW_I2C_BYTE_ONE);
-	aw_dbg("glb state value is 0x%02X", state);
-
-	return state;
-}
-
 static int aw869x_container_update(struct aw_haptic *aw_haptic,
 				   const u8 *data, size_t len, u16 base)
 {
@@ -288,11 +278,16 @@ static void aw869x_play_mode(struct aw_haptic *aw_haptic, u8 play_mode)
 
 static int aw869x_wait_enter_standby(struct aw_haptic *aw_haptic)
 {
-	u8 reg_val = 0;
 	int count = 100;
+	u8 reg_val;
+	int ret;
 
 	while (count--) {
-		reg_val = aw869x_get_glb_state(aw_haptic);
+		ret = haptic_hv_i2c_reads(aw_haptic, AW869X_REG_GLB_STATE,
+					   &reg_val, AW_I2C_BYTE_ONE);
+		if (ret)
+			return ret;
+		aw_dbg("glb state value is 0x%02X", reg_val);
 		if ((reg_val & 0x0f) == AW869X_BIT_GLB_STATE_STANDBY) {
 			aw_info("entered standby!");
 			return 0;
@@ -302,7 +297,7 @@ static int aw869x_wait_enter_standby(struct aw_haptic *aw_haptic)
 	}
 	aw_err("do not enter standby automatically");
 
-	return -ERANGE;
+	return -ETIMEDOUT;
 }
 
 static void aw869x_stop(struct aw_haptic *aw_haptic)
@@ -658,8 +653,9 @@ static int aw869x_get_f0(struct aw_haptic *aw_haptic)
 	t_f0_trace_ms = t_f0_ms * (f0_param[3] + f0_param[4] +
 			(f0_param[2] + f0_param[4]) * (f0_param[1] - 1));
 	usleep_range(t_f0_trace_ms * 1000, t_f0_trace_ms * 1000 + 500);
-	aw869x_wait_enter_standby(aw_haptic);
-	ret = aw869x_read_f0(aw_haptic);
+	ret = aw869x_wait_enter_standby(aw_haptic);
+	if (!ret)
+		ret = aw869x_read_f0(aw_haptic);
 	/* restore default config */
 	haptic_hv_i2c_write_bits(aw_haptic, AW869X_REG_CONT_CTRL,
 				 (AW869X_BIT_CONT_CTRL_EN_CLOSE_MASK &
