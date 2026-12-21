@@ -73,6 +73,7 @@
 };
 
 &touchscreen {
+	compatible = "syna,rmi4-s3706a", "syna,rmi4-i2c";
 	reset-gpios = <&tlmm 80 GPIO_ACTIVE_LOW>;
 	firmware-name = "tp/18865/FW_S3706_SAMSUNG_FAE.img";
 
