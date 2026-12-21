@@ -28,7 +28,7 @@
 #define AW8697_RTP_AUDIO_READY	1024
 #define AW8697_RTP_FACTORY_HOT	75
 #define AW8697_RTP_FACTORY_NORMAL	76
-#define AW8697_LONG_WAVE	10
+#define AW8697_LONG_WAVE	9
 #define AW8697_RAM_HEADER_SIZE	4
 #define AW8697_LONG_LOOP	15
 #define AW8697_RAM_RETRIES	30
@@ -1208,7 +1208,7 @@ static ssize_t waveform_index_show(struct device *dev,
 {
 	struct aw_haptic *haptic = aw8697_from_led(dev);
 
-	return sysfs_emit(buf, "%u\n", READ_ONCE(haptic->index));
+	return sysfs_emit(buf, "%u\n", READ_ONCE(haptic->seq[0]));
 }
 
 static ssize_t waveform_index_store(struct device *dev,
@@ -1229,7 +1229,6 @@ static ssize_t waveform_index_store(struct device *dev,
 	if (haptic->ram_init && index > haptic->ram.ram_num) {
 		ret = -ERANGE;
 	} else {
-		haptic->index = index;
 		haptic->seq[0] = index;
 		haptic->seq[1] = 0;
 		haptic->loop[0] = 0;
