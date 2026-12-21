@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+/dts-v1/;
+
+#include "sm8150-oneplus-7t-series.dtsi"
+
+/ {
+	model = "OnePlus 7T Pro";
+	compatible = "oneplus,hotdog", "oneplus,sm8150", "qcom,sm8150p", "qcom,sm8150";
+	oplus,dtsi_no = <19801>;
+};
+
+&guacamole_battery {
+	charge-full-design-microamp-hours = <4085000>;
+};
+
+&guacamole_charger {
+	oneplus,charge-temperature-table =
+		<    0  350000  350000 3970000 1500000>,
+		< 4900  350000  350000 3970000 1500000>,
+		< 5000 1900000 1100000 4390000 1800000>,
+		<11900 1900000 1100000 4390000 1800000>,
+		<12000 2000000 1900000 4390000 1800000>,
+		<15900 2000000 1900000 4390000 1800000>,
+		<16000 2000000 2000000 4390000 1800000>,
+		<35000 2000000 2000000 4390000 1800000>,
+		<37000 2000000 2000000 4390000 1500000>,
+		<40000 2000000 2000000 4390000 1200000>,
+		<45000 1100000 1100000 4130000 1200000>,
+		<50000  500000  500000 4130000  500000>;
+};
+
+&touchscreen {
+	firmware-name = "tp/19801/FW_S6SY761_SAMSUNG_FAE.bin";
+};

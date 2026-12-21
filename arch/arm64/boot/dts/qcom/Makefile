@@ -6,6 +6,24 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8150-oneplus-guacamoleb.dtb
 DTC_FLAGS_sm8150-oneplus-guacamoleb += -@
 # ABL loads these separately from the dtbo partition.
 always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-guacamole.dtbo sm8150-oneplus-guacamoleb.dtbo
+
+# Opt in during bring-up. Keep the ABL project and PCB order from OOS.
+ifeq ($(ONEPLUS_7T_DTB),y)
+dtb-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865.dtb \
+			  sm8150-oneplus-op7t-19801.dtb \
+			  sm8150-oneplus-op7t-19863.dtb
+DTC_FLAGS_sm8150-oneplus-op7t-18865 += -@
+DTC_FLAGS_sm8150-oneplus-op7t-19801 += -@
+DTC_FLAGS_sm8150-oneplus-op7t-19863 += -@
+always-$(CONFIG_ARCH_QCOM) += sm8150-oneplus-op7t-18865-evt-second.dtbo \
+			     sm8150-oneplus-op7t-18865-evt.dtbo \
+			     sm8150-oneplus-op7t-18865-t0.dtbo \
+			     sm8150-oneplus-op7t-19801-evt.dtbo \
+			     sm8150-oneplus-op7t-19801-t0.dtbo \
+			     sm8150-oneplus-op7t-19863-evt-second.dtbo \
+			     sm8150-oneplus-op7t-19863-evt.dtbo \
+			     sm8150-oneplus-op7t-19863-t0.dtbo
+endif
 else
 dtb-$(CONFIG_ARCH_QCOM)	+= apq8016-sbc.dtb
 

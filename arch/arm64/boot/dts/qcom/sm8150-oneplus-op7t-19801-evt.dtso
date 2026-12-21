@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+/dts-v1/;
+/plugin/;
+
+#include "sm8150-oneplus-abl.dtsi"
+
+/ {
+	model = "SM8150 MTP 19801 EVT PVT DVT";
+	oplus,dtsi_no = <19801>;
+	oplus,pcb_range = <12 55>;
+};
+
+&{/} {
+	model = "OnePlus 7T Pro";
+	compatible = "oneplus,hotdog", "oneplus,sm8150", "qcom,sm8150p", "qcom,sm8150";
+	oplus,pcb_range = <12 55>;
+};
