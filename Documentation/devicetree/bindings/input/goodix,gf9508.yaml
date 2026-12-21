@@ -4,7 +4,7 @@
 $id: http://devicetree.org/schemas/input/goodix,gf9508.yaml#
 $schema: http://devicetree.org/meta-schemas/core.yaml#
 
-title: Goodix GF9508 and GF9558 optical fingerprint sensors
+title: Goodix GF9508, GF9558 and GF9608 optical fingerprint sensors
 
 maintainers:
   - 0wnerDied <l7z@0b1t.tech>
@@ -18,6 +18,7 @@ properties:
     enum:
       - goodix,gf9508
       - goodix,gf9558
+      - goodix,gf9608
 
   interrupts:
     maxItems: 1
