@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+/* Only the separate RPMh regulators are used on this board. */
+&spmi_bus {
+	pmic@a {
+		status = "disabled";
+	};
+};
+
 &pm8009_gpios {
 	status = "disabled";
 };
