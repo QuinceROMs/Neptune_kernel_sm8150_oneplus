@@ -1262,9 +1262,6 @@ static int guacamole_report_buttons(struct notifier_block *nb, unsigned long sta
 static int guacamole_setup_jacks(struct snd_soc_card *card, struct sdm845_snd_data *pdata)
 {
 	struct snd_jack *buttons;
-#ifdef CONFIG_SND_JACK_INPUT_DEV
-	struct input_dev *input;
-#endif
 	int ret;
 
 	ret = snd_soc_card_jack_new_pins(card, "Headset Jack",
@@ -1275,12 +1272,14 @@ static int guacamole_setup_jacks(struct snd_soc_card *card, struct sdm845_snd_da
 		return ret;
 
 #ifdef CONFIG_SND_JACK_INPUT_DEV
-	input = pdata->jack.jack->input_dev;
+	if (of_machine_is_compatible("oneplus,guacamole")) {
+		struct input_dev *input = pdata->jack.jack->input_dev;
 
-	input_set_capability(input, EV_SW, GUACAMOLE_SW_HPHL_OVERCURRENT);
-	input_set_capability(input, EV_SW, GUACAMOLE_SW_HPHR_OVERCURRENT);
-	input_set_capability(input, EV_SW, SW_MICROPHONE2_INSERT);
-	input_set_capability(input, EV_SW, SW_UNSUPPORT_INSERT);
+		input_set_capability(input, EV_SW, GUACAMOLE_SW_HPHL_OVERCURRENT);
+		input_set_capability(input, EV_SW, GUACAMOLE_SW_HPHR_OVERCURRENT);
+		input_set_capability(input, EV_SW, SW_MICROPHONE2_INSERT);
+		input_set_capability(input, EV_SW, SW_UNSUPPORT_INSERT);
+	}
 #endif
 
 	ret = snd_soc_card_jack_new(card, "Button Jack", GUACAMOLE_JACK_BUTTONS, &pdata->buttons);
@@ -1411,7 +1410,7 @@ static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
 		}
 	}
 
-	if (!pdata->jack_setup && of_machine_is_compatible("oneplus,guacamole")) {
+	if (!pdata->jack_setup && sdm845_is_guacamole_card(card)) {
 		rval = guacamole_setup_jacks(card, pdata);
 		if (rval)
 			return rval;
