@@ -24,6 +24,37 @@
 	status = "disabled";
 };
 
+&pm8150b_haptics {
+	effect@1 {
+		/delete-property/ qcom,waveform-repeat;
+		qcom,waveform = [3e 3e 3e];
+		qcom,lra-period-us = <6667>;
+		qcom,brake-pattern = [01 00 00 00];
+	};
+
+	effect@2 {
+		qcom,waveform = [3e 3e 3e];
+		qcom,lra-period-us = <6667>;
+		qcom,brake-pattern = [01 00 00 00];
+	};
+
+	effect@3 {
+		qcom,waveform = [3e 3e 3e];
+		qcom,brake-pattern = [01 00 00 00];
+	};
+
+	effect@4 {
+		qcom,waveform = [3e 3e 3e];
+		qcom,lra-period-us = <6667>;
+		qcom,brake-pattern = [01 00 00 00];
+	};
+
+	effect@5 {
+		qcom,waveform = [3e 3e 3e];
+		qcom,brake-pattern = [03 03 03 03];
+	};
+};
+
 &usb_1_hsphy {
 	qcom,hs-amplitude-bp = <1330>;
 };
