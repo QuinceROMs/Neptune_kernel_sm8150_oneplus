@@ -279,6 +279,8 @@ static int q6adm_apr_send_copp_pkt(struct q6adm *adm, struct q6copp *copp,
 		dev_err(dev, "DSP returned error[%d]\n",
 			copp->result.status);
 		ret = -EINVAL;
+	} else {
+		ret = 0;
 	}
 
 err:
