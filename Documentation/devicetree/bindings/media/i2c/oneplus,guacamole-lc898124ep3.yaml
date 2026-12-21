@@ -14,7 +14,9 @@ description:
   with an LSM6DSM gyroscope. The telephoto module's controller receives
   gyroscope data from the master. The shared module EEPROM identifies
   the actuators and selects the corresponding controller firmware.
-  The OnePlus 7 uses a standalone SO2821 on its main module.
+  The OnePlus 7 and 7T have a single controller on the main module.
+  The 7T Pro and 7T Pro 5G share a paired design with different gyro
+  orientations from the 7 Pro.
 
 properties:
   compatible:
@@ -22,6 +24,9 @@ properties:
       - oneplus,guacamole-lc898124ep3
       - oneplus,guacamole-lc898124ep3-telephoto
       - oneplus,guacamoleb-lc898124ep3
+      - oneplus,hotdog-lc898124ep3
+      - oneplus,hotdog-lc898124ep3-telephoto
+      - oneplus,hotdogb-lc898124ep3
 
   reg:
     maxItems: 1
@@ -57,7 +62,9 @@ allOf:
   - if:
       properties:
         compatible:
-          const: oneplus,guacamole-lc898124ep3-telephoto
+          enum:
+            - oneplus,guacamole-lc898124ep3-telephoto
+            - oneplus,hotdog-lc898124ep3-telephoto
     then:
       required:
         - oneplus,gyro-master
