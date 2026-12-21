@@ -103,3 +103,37 @@
 	height = <2400>;
 	stride = <(1080 * 4)>;
 };
+
+/* The standalone IMX586 stabilizer is wired to CCI1 master 0. */
+&cci0_i2c0 {
+	qcom,fast-plus-addresses = <0x74>;
+	/delete-node/ ois@3a;
+
+	camera@10 {
+		/delete-property/ ois-controller;
+	};
+};
+
+&cci0_i2c1 {
+	qcom,fast-plus-addresses = <0x2d 0x51 0x72>;
+	/delete-node/ ois@3e;
+};
+
+&cci1_i2c0 {
+	qcom,fast-plus-addresses = <0x29 0x3e 0x54>;
+
+	hotdogb_ois: ois@3e {
+		compatible = "oneplus,hotdogb-lc898124ep3";
+		reg = <0x3e>;
+
+		vddio-supply = <&vreg_l1c_1p8>;
+		vdda-supply = <&vreg_l5f_2p85>;
+		vddd-supply = <&vreg_l6f_2p85>;
+		nvmem = <&imx586>;
+		nvmem-names = "module";
+	};
+};
+
+&imx586 {
+	ois-controller = <&hotdogb_ois>;
+};

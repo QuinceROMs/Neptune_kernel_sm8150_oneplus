@@ -17,3 +17,11 @@
 &dash_mcu {
 	status = "disabled";
 };
+
+&imx586_ois {
+	compatible = "oneplus,hotdog-lc898124ep3";
+};
+
+&s5k3m5_ois {
+	compatible = "oneplus,hotdog-lc898124ep3-telephoto";
+};
