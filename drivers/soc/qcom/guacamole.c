@@ -18,6 +18,26 @@
 
 #include <dt-bindings/arm/qcom,ids.h>
 
+static bool guacamole_has_sm8150p(u32 major)
+{
+	u64 pair;
+	int i, count;
+
+	if (of_machine_is_compatible("qcom,sm8150p"))
+		return true;
+
+	/* The 7 and 7 Pro list both SoCs under the original SM8150 compatible. */
+	count = of_property_count_u64_elems(of_root, "qcom,msm-id");
+	for (i = 0; i < count; i++) {
+		if (of_property_read_u64_index(of_root, "qcom,msm-id", i, &pair))
+			return false;
+		if (upper_32_bits(pair) == QCOM_ID_SM8150P && lower_32_bits(pair) == major << 16)
+			return true;
+	}
+
+	return false;
+}
+
 int guacamole_sm8150_revision(void)
 {
 	const struct socinfo *info;
@@ -33,13 +53,12 @@ int guacamole_sm8150_revision(void)
 	if (size < offsetofend(struct socinfo, ver))
 		return -ENODEV;
 
-	id = le32_to_cpu(info->id);
-	if (id != QCOM_ID_SM8150 &&
-	    !(id == QCOM_ID_SM8150P && of_machine_is_compatible("qcom,sm8150p")))
-		return -ENODEV;
-
 	major = SOCINFO_MAJOR(le32_to_cpu(info->ver));
 	if (major != 1 && major != 2)
+		return -ENODEV;
+
+	id = le32_to_cpu(info->id);
+	if (id != QCOM_ID_SM8150 && !(id == QCOM_ID_SM8150P && guacamole_has_sm8150p(major)))
 		return -ENODEV;
 
 	return major;
