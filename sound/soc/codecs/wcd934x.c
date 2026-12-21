@@ -3738,13 +3738,29 @@ static int wcd934x_comp_probe(struct snd_soc_component *component)
 			return PTR_ERR(wcd->mad);
 	}
 
-	ret = wcd934x_comp_init(component);
+	/*
+	 * The digital core drops writes with MCLK off while regmap still
+	 * caches them. Keep one reference for init and later mixer writes,
+	 * starting on the internal supply until Tavil has sensed its trims.
+	 */
+	ret = wcd934x_mclk_get(wcd, SIDO_SOURCE_INTERNAL);
 	if (ret)
+		return ret;
+
+	ret = wcd934x_comp_init(component);
+	if (ret) {
 		dev_warn(wcd->dev, "codec trim discovery failed: %d\n", ret);
+		scoped_guard(mutex, &wcd->sysclk_mutex)
+			ret = wcd934x_set_sido_input_src(wcd, SIDO_SOURCE_RCO_BG);
+		if (ret)
+			goto disable_mclk;
+	}
 
 	wcd->clsh_ctrl = wcd_clsh_ctrl_alloc(component, WCD934X);
-	if (IS_ERR(wcd->clsh_ctrl))
-		return PTR_ERR(wcd->clsh_ctrl);
+	if (IS_ERR(wcd->clsh_ctrl)) {
+		ret = PTR_ERR(wcd->clsh_ctrl);
+		goto disable_mclk;
+	}
 
 	/* Default HPH Mode to Class-H Low HiFi */
 	wcd->hph_mode = CLS_H_LOHIFI;
@@ -3752,18 +3768,15 @@ static int wcd934x_comp_probe(struct snd_soc_component *component)
 	for (i = 0; i < NUM_CODEC_DAIS; i++)
 		INIT_LIST_HEAD(&wcd->dai[i].slim_ch_list);
 
-
 	ret = wcd934x_add_board_controls(component);
-	if (ret) {
-		wcd_clsh_ctrl_free(wcd->clsh_ctrl);
-		return ret;
-	}
+	if (ret)
+		goto free_clsh;
 
 	ret = wcd934x_init_dmic(component);
 	if (ret) {
-		wcd_clsh_ctrl_free(wcd->clsh_ctrl);
-		return dev_err_probe(component->dev, ret,
-				     "Failed to initialize microphone clocks or bias\n");
+		dev_err_probe(component->dev, ret,
+			      "Failed to initialize microphone clocks or bias\n");
+		goto free_clsh;
 	}
 
 	if (oneplus_sm8150_machine())
@@ -3778,8 +3791,7 @@ static int wcd934x_comp_probe(struct snd_soc_component *component)
 						      &wcd->typec_nb);
 		if (ret == -EPROBE_DEFER) {
 			wcd934x_mbhc_deinit(component);
-			wcd_clsh_ctrl_free(wcd->clsh_ctrl);
-			return ret;
+			goto free_clsh;
 		}
 		if (ret)
 			dev_warn(component->dev,
@@ -3790,6 +3802,12 @@ static int wcd934x_comp_probe(struct snd_soc_component *component)
 	}
 
 	return 0;
+
+free_clsh:
+	wcd_clsh_ctrl_free(wcd->clsh_ctrl);
+disable_mclk:
+	__wcd934x_cdc_mclk_enable(wcd, false);
+	return ret;
 }
 
 static void wcd934x_comp_remove(struct snd_soc_component *comp)
@@ -3798,6 +3816,7 @@ static void wcd934x_comp_remove(struct snd_soc_component *comp)
 
 	wcd934x_mbhc_deinit(comp);
 	wcd_clsh_ctrl_free(wcd->clsh_ctrl);
+	__wcd934x_cdc_mclk_enable(wcd, false);
 }
 
 static int wcd934x_comp_set_sysclk(struct snd_soc_component *comp,
@@ -7137,7 +7156,6 @@ static int wcd934x_ssr_notify(struct notifier_block *nb, unsigned long action,
 		if (oneplus_sm8150_machine())
 			regmap_set_bits(wcd->regmap, WCD934X_CODEC_RPM_CLK_MCLK_CFG,
 					BIT(2));
-		wcd934x_hw_init(wcd);
 		scoped_guard(mutex, &wcd->sysclk_mutex) {
 			wcd->ssr_saved_sysclk += wcd->sysclk_users;
 			wcd->ssr_saved_rco += wcd->rco_users;
@@ -7148,8 +7166,13 @@ static int wcd934x_ssr_notify(struct notifier_block *nb, unsigned long action,
 		ret = wcd934x_enable_efuse_sensing(wcd);
 		if (ret)
 			dev_warn(wcd->dev, "Failed to re-sense WCD934X trims: %d\n", ret);
-		if (!__wcd934x_cdc_mclk_enable(wcd, true))
+		ret = __wcd934x_cdc_mclk_enable(wcd, true);
+		if (ret) {
+			dev_warn(wcd->dev, "Failed to restore MCLK: %d\n", ret);
+		} else {
 			wcd->ssr_mclk_held = true;
+			wcd934x_hw_init(wcd);
+		}
 		regcache_cache_bypass(wcd->regmap, false);
 		if (wcd->ssr_mclk_held)
 			wcd934x_ssr_sync_mclk_cache(wcd);
