@@ -598,17 +598,66 @@ static void aw869x_upload_lra(struct aw_haptic *aw_haptic, u32 flag)
 	}
 }
 
-/*****************************************************
- *
- * haptic cont
- *
- *****************************************************/
+static int aw869x_set_f0_params(struct aw_haptic *haptic, u32 f0)
+{
+	u32 coeff = haptic->info.f0_coeff;
+	u8 preset[2];
+	u32 reg;
+	int ret;
 
-/*****************************************************
- *
- * haptic f0 cali
- *
- *****************************************************/
+	if (!f0 || !coeff)
+		return -EINVAL;
+
+	reg = AW869X_F0_FORMULA(f0, coeff);
+	preset[0] = reg >> 8;
+	preset[1] = reg;
+	ret = haptic_hv_i2c_writes(haptic, AW869X_REG_F_PRE_H, preset, sizeof(preset));
+	if (ret)
+		return ret;
+
+	return haptic_hv_i2c_write_bits(haptic, AW869X_REG_DATCTRL,
+					AW869X_BIT_DATCTRL_FC_MASK &
+					AW869X_BIT_DATCTRL_LPF_ENABLE_MASK,
+					AW869X_BIT_DATCTRL_FC_1000HZ |
+					AW869X_BIT_DATCTRL_LPF_ENABLE);
+}
+
+static int aw869x_cont_config(struct aw_haptic *haptic, u32 f0)
+{
+	const struct aw_haptic_dts_info *info = &haptic->info;
+	u8 ctrl = AW869X_BIT_CONT_CTRL_ZC_DETEC_ENABLE |
+		  AW869X_BIT_CONT_CTRL_WAIT_1PERIOD |
+		  AW869X_BIT_CONT_CTRL_BY_GO_SIGNAL |
+		  AW869X_BIT_CONT_CTRL_CLOSE_PLAYBACK |
+		  AW869X_BIT_CONT_CTRL_F0_DETECT_DISABLE |
+		  AW869X_BIT_CONT_CTRL_O2C_DISABLE |
+		  AW869X_BIT_CONT_CTRL_AUTO_BRK_ENABLE;
+	/* TIME_NZC is in 171 us steps, followed by DRV_LVL and DRV_LVL_OV. */
+	u8 drive[] = { 0x23, info->cont_drv_lvl, info->cont_drv_lvl_ov };
+	int ret;
+
+	ret = aw869x_set_f0_params(haptic, f0);
+	if (ret)
+		return ret;
+	ret = haptic_hv_i2c_writes(haptic, AW869X_REG_CONT_CTRL, &ctrl, sizeof(ctrl));
+	if (ret)
+		return ret;
+	ret = haptic_hv_i2c_writes(haptic, AW869X_REG_TD_H, info->cont_td,
+				   sizeof(info->cont_td));
+	if (ret)
+		return ret;
+	ret = haptic_hv_i2c_writes(haptic, AW869X_REG_ZC_THRSH_H, info->cont_zc_thr,
+				   sizeof(info->cont_zc_thr));
+	if (ret)
+		return ret;
+	ret = haptic_hv_i2c_write_bits(haptic, AW869X_REG_BEMF_NUM,
+				       AW869X_BIT_BEMF_NUM_BRK_MASK, info->cont_num_brk);
+	if (ret)
+		return ret;
+
+	return haptic_hv_i2c_writes(haptic, AW869X_REG_TIME_NZC, drive, sizeof(drive));
+}
+
 static int aw869x_get_f0(struct aw_haptic *aw_haptic)
 {
 	u8 reg_val = 0;
@@ -621,15 +670,16 @@ static int aw869x_get_f0(struct aw_haptic *aw_haptic)
 	/* f0 calibrate work mode */
 	aw869x_stop(aw_haptic);
 	aw869x_play_mode(aw_haptic, AW_CONT_MODE);
+	/* Continuous playback may have programmed the measured resonance. */
+	ret = aw869x_set_f0_params(aw_haptic, aw_haptic->info.f0_pre);
+	if (ret)
+		return ret;
+
 	haptic_hv_i2c_write_bits(aw_haptic, AW869X_REG_CONT_CTRL,
 				 (AW869X_BIT_CONT_CTRL_EN_CLOSE_MASK &
 				  AW869X_BIT_CONT_CTRL_F0_DETECT_MASK),
 				 (AW869X_BIT_CONT_CTRL_OPEN_PLAYBACK |
 				  AW869X_BIT_CONT_CTRL_F0_DETECT_ENABLE));
-	/* LPF */
-	haptic_hv_i2c_write_bits(aw_haptic, AW869X_REG_DATCTRL,
-				 (AW869X_BIT_DATCTRL_FC_MASK & AW869X_BIT_DATCTRL_LPF_ENABLE_MASK),
-				 (AW869X_BIT_DATCTRL_FC_1000HZ | AW869X_BIT_DATCTRL_LPF_ENABLE));
 	/* f0 driver level */
 	haptic_hv_i2c_writes(aw_haptic, AW869X_REG_DRV_LVL,
 			     &aw_haptic->info.cont_drv_lvl, AW_I2C_BYTE_ONE);
@@ -645,11 +695,7 @@ static int aw869x_get_f0(struct aw_haptic *aw_haptic)
 	/* play go */
 	aw869x_play_go(aw_haptic, true);
 	/* f0 trace time */
-	if (!aw_haptic->pre_f0) {
-		aw_err("aw_haptic->pre_f0=0!!");
-		return -ERANGE;
-	}
-	t_f0_ms = 1000 * 10 / aw_haptic->pre_f0;
+	t_f0_ms = 1000 * 10 / aw_haptic->info.f0_pre;
 	t_f0_trace_ms = t_f0_ms * (f0_param[3] + f0_param[4] +
 			(f0_param[2] + f0_param[4]) * (f0_param[1] - 1));
 	usleep_range(t_f0_trace_ms * 1000, t_f0_trace_ms * 1000 + 500);
@@ -666,23 +712,6 @@ static int aw869x_get_f0(struct aw_haptic *aw_haptic)
 	return ret;
 }
 
-static int aw869x_set_pref0(struct aw_haptic *aw_haptic, u32 f0_pre)
-{
-	u8 reg_val[2] = {0};
-	u32 f0_reg = 0;
-
-	if (!(f0_pre && aw_haptic->info.f0_coeff)) {
-		aw_err("Divisor is 0! f0_pre=%d, f0_coeff=%d", f0_pre, aw_haptic->info.f0_coeff);
-		return -EPERM;
-	}
-	f0_reg = 1000000000 / (f0_pre * aw_haptic->info.f0_coeff);
-	reg_val[0] = (u8)((f0_reg >> 8) & 0xff);
-	reg_val[1] = (u8)((f0_reg >> 0) & 0xff);
-	haptic_hv_i2c_writes(aw_haptic, AW869X_REG_F_PRE_H, reg_val, AW_I2C_BYTE_TWO);
-
-	return 0;
-}
-
 static void aw869x_misc_para_init(struct aw_haptic *aw_haptic)
 {
 	haptic_hv_i2c_writes(aw_haptic, AW869X_REG_BSTDBG1,
@@ -697,8 +726,6 @@ static void aw869x_misc_para_init(struct aw_haptic *aw_haptic)
 	/* beme config */
 	haptic_hv_i2c_writes(aw_haptic, AW869X_REG_BEMF_VTHH_H,
 			     aw_haptic->info.bemf_config, AW_I2C_BYTE_FOUR);
-	aw_haptic->pre_f0 = aw_haptic->info.f0_pre;
-	aw869x_set_pref0(aw_haptic, aw_haptic->info.f0_pre);
 	aw869x_protect_config(aw_haptic, AW869X_BIT_PRTIME_DEFAULT_VALUE,
 			      AW869X_BIT_PRLVL_PRLVL_DEFAULT_VALUE);
 }
@@ -748,5 +775,6 @@ const struct aw_haptic_func aw869x_func_list = {
 	.set_rtp_aei = aw869x_set_rtp_aei,
 	.set_gain = aw869x_set_gain,
 	.upload_lra = aw869x_upload_lra,
+	.cont_config = aw869x_cont_config,
 	.get_f0 = aw869x_get_f0,
 };

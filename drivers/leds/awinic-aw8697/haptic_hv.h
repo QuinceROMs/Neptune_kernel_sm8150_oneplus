@@ -91,6 +91,10 @@ struct aw_haptic_dts_info {
 	u8 tset;
 	u8 r_spare;
 	u8 cont_drv_lvl;
+	u8 cont_drv_lvl_ov;
+	u8 cont_td[2];
+	u8 cont_zc_thr[2];
+	u8 cont_num_brk;
 	u8 bstdbg[3];
 	u8 bemf_config[4];
 	u8 f0_trace_parameter[4];
@@ -160,13 +164,13 @@ struct aw_haptic {
 	u32 vbat;
 	unsigned long last_vbat_jiffies;
 	u32 f0;
-	u32 pre_f0;
 	u32 f0_cali_data;
 	u32 osc_cali_data;
 	unsigned long osc_microsecond;
 };
 
 struct aw_haptic_func {
+	int (*cont_config)(struct aw_haptic *aw_haptic, u32 f0);
 	int (*get_f0)(struct aw_haptic *aw_haptic);
 	int (*offset_cali)(struct aw_haptic *aw_haptic);
 	int (*judge_rtp_going)(struct aw_haptic *aw_haptic);
