@@ -9,6 +9,10 @@
 	oplus,pcb_range = <0 55>;
 };
 
+&goodix_fp {
+	compatible = "goodix,gf9558";
+};
+
 /* The T series uses a different fast charge controller profile. */
 &dash_mcu {
 	status = "disabled";
