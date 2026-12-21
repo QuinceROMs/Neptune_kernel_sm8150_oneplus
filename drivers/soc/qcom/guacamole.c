@@ -221,6 +221,52 @@ int guacamole_select_tbus(struct device_node *parent)
 }
 EXPORT_SYMBOL_GPL(guacamole_select_tbus);
 
+static bool __init guacamole_alt_panel(const char *cmdline)
+{
+	const char *p = cmdline;
+	bool alternate = false;
+
+	while ((p = strstr(p, "panel_type="))) {
+		bool key = p == cmdline || p[-1] == ' ' || p[-1] == '.';
+		size_t len;
+
+		p += strlen("panel_type=");
+		if (!key)
+			continue;
+
+		len = strcspn(p, " \t");
+		if (len == 6 && !strncmp(p, "normal", len))
+			return false;
+		if ((len == 2 && !strncmp(p, "tx", len)) ||
+		    (len == 6 && !strncmp(p, "x_talk", len)))
+			alternate = true;
+	}
+
+	return alternate;
+}
+
+static void __init guacamole_select_touch_firmware(void)
+{
+	const char *key = "oneplus,alternate-firmware-name";
+	struct device_node *np __free(device_node) = NULL;
+	struct property *prop;
+	const char *name;
+
+	if (!guacamole_alt_panel(saved_command_line))
+		return;
+
+	np = of_find_node_with_property(NULL, key);
+	if (!np || of_property_read_string(np, key, &name))
+		return;
+
+	prop = kzalloc_obj(*prop, GFP_KERNEL | __GFP_NOFAIL);
+	prop->name = "firmware-name";
+	prop->value = (void *)name;
+	prop->length = strlen(name) + 1;
+	if (WARN_ON(of_update_property(np, prop)))
+		kfree(prop);
+}
+
 static void __init guacamole_disable_node(struct device_node *np)
 {
 	struct property *prop;
@@ -268,6 +314,8 @@ static int __init guacamole_fixup_devices(void)
 
 	if (!oneplus_sm8150_machine())
 		return 0;
+
+	guacamole_select_touch_firmware();
 
 	/* An unbound debug UART would block clock and interconnect sync. */
 	if (!console_set_on_cmdline) {
