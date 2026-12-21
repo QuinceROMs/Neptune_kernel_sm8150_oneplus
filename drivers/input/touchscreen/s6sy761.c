@@ -147,8 +147,9 @@
 #define S6SY761_GESTURE_TYPE_D2U_SWIPE		11
 #define S6SY761_GESTURE_TYPE_M			12
 #define S6SY761_GESTURE_TYPE_W			13
-#define S6SY761_GESTURE_TYPE_S			14
-#define S6SY761_GESTURE_TYPE_SINGLE_TAP		15
+/* Types 14 and 15 are reserved for fingerprint contact and release. */
+#define S6SY761_GESTURE_TYPE_SINGLE_TAP		16
+#define S6SY761_GESTURE_TYPE_S			18
 
 /* OOS 12 / LineageOS 24.0 TouchscreenGesture keycodes (kGestureStartKey = 246) */
 #define S6SY761_KEY_GESTURE_START	246
