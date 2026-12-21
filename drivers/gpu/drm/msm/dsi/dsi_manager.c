@@ -494,6 +494,8 @@ static const struct drm_bridge_funcs dsi_mgr_bridge_funcs = {
 
 const char *msm_dsi_oneplus_panel_name(const struct device_node *np)
 {
+	if (of_device_is_compatible(np, "samsung,sofef03f-oneplus-7t"))
+		return "samsung sofef03f_m fhd cmd mode dsc dsi panel";
 	if (of_device_is_compatible(np, "samsung,oneplus-dsc"))
 		return "samsung dsc cmd mode oneplus dsi panel";
 	if (of_device_is_compatible(np, "samsung,s6e3fc2x01-oneplus-7"))

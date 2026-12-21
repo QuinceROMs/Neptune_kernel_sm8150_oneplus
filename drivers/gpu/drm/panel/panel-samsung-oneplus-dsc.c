@@ -325,16 +325,21 @@ static void samsung_oneplus_sensor_report(struct samsung_oneplus_sensor_chan *ch
 	}
 }
 
+bool samsung_oneplus_panel_notify_vrefresh(unsigned int vrefresh)
+{
+	if (atomic_xchg(&samsung_oneplus_vrefresh, vrefresh) == vrefresh)
+		return false;
+
+	atomic_notifier_call_chain(&samsung_oneplus_vrefresh_notifier, vrefresh, NULL);
+	return true;
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_panel_notify_vrefresh);
+
 static void samsung_oneplus_publish_vrefresh(struct samsung_oneplus_dsc *ctx,
 					     unsigned int vrefresh)
 {
-	unsigned int prev = atomic_xchg(&samsung_oneplus_vrefresh, vrefresh);
-
-	if (prev != vrefresh) {
-		atomic_notifier_call_chain(&samsung_oneplus_vrefresh_notifier,
-					   vrefresh, NULL);
+	if (samsung_oneplus_panel_notify_vrefresh(vrefresh))
 		samsung_oneplus_sensor_report(&ctx->fps_sensor, vrefresh);
-	}
 }
 
 static bool samsung_oneplus_esd_active(struct samsung_oneplus_dsc *ctx)
@@ -351,6 +356,16 @@ static void samsung_oneplus_queue_esd(struct samsung_oneplus_dsc *ctx)
 				   msecs_to_jiffies(SAMSUNG_ONEPLUS_ESD_INTERVAL_MS));
 }
 
+void samsung_oneplus_panel_notify_power(enum msm_dpu_panel_power_state state)
+{
+	enum msm_dpu_panel_power_state prev;
+
+	prev = atomic_xchg(&samsung_oneplus_power_state, state);
+	if (prev != state)
+		blocking_notifier_call_chain(&samsung_oneplus_panel_notifier, state, NULL);
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_panel_notify_power);
+
 static void samsung_oneplus_publish_power_state(struct samsung_oneplus_dsc *ctx,
 						enum msm_dpu_panel_power_state state)
 {
@@ -360,14 +375,11 @@ static void samsung_oneplus_publish_power_state(struct samsung_oneplus_dsc *ctx,
 		[MSM_DPU_PANEL_DOZE_LP1] = SAMSUNG_ONEPLUS_POWER_DOZE,
 		[MSM_DPU_PANEL_DOZE_LP2] = SAMSUNG_ONEPLUS_POWER_DOZE_SUSPEND,
 	};
-	enum msm_dpu_panel_power_state prev;
 
 	if (READ_ONCE(ctx->power_state) != state)
 		WRITE_ONCE(ctx->legacy_power, legacy_power[state]);
 	WRITE_ONCE(ctx->power_state, state);
-	prev = atomic_xchg(&samsung_oneplus_power_state, state);
-	if (prev != state)
-		blocking_notifier_call_chain(&samsung_oneplus_panel_notifier, state, NULL);
+	samsung_oneplus_panel_notify_power(state);
 	samsung_oneplus_queue_esd(ctx);
 }
 
