@@ -25,6 +25,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/oneplus/boot_mode.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/platform_device.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
@@ -704,7 +705,7 @@ PROJECT_INFO_CAMERA(third_r_camera, "oneplus,guacamole-imx481", "imx481", "Sony"
 
 static const char *project_info_touch_model(void)
 {
-	return pinfo.guacamoleb ? "S3706" : "SY761";
+	return oneplus_sm8150_has_s3706() ? "S3706" : "SY761";
 }
 
 #define PROJECT_INFO_COMP_STATIC(_name, _ver, _manu)			\
@@ -723,7 +724,8 @@ PROJECT_INFO_COMP_STATIC(second_r_ois, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(r_module, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(f_module, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(tp, project_info_touch_model(), project_info_touch_model());
-PROJECT_INFO_COMP_STATIC(lcd, pinfo.guacamoleb ? "S6E3FC2X01" : "DSC", "SAMSUNG");
+PROJECT_INFO_COMP_STATIC(lcd, of_machine_is_compatible("oneplus,hotdogb") ?
+			 "SOFEF03F" : pinfo.guacamoleb ? "S6E3FC2X01" : "DSC", "SAMSUNG");
 PROJECT_INFO_COMP_STATIC(wcn, "WCN3998", "QualComm");
 PROJECT_INFO_COMP_STATIC(l_sensor, "N/A", "N/A");
 PROJECT_INFO_COMP_STATIC(g_sensor, "N/A", "N/A");

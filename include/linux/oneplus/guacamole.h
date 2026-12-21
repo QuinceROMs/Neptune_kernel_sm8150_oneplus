@@ -8,6 +8,12 @@
 #define ONEPLUS_SM8150_IPA_COUNTER	0x0c220000
 #define ONEPLUS_SM8150_IPA_COUNTER_SIZE	SZ_8K
 
+static inline bool oneplus_sm8150_has_s3706(void)
+{
+	return of_machine_is_compatible("oneplus,guacamoleb") ||
+	       of_machine_is_compatible("oneplus,hotdogb");
+}
+
 static inline bool oneplus_sm8150_machine(void)
 {
 	/* Older Guacamole DTBs predate the family compatible. */
