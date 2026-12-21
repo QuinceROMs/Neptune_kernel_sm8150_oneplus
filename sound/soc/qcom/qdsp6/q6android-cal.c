@@ -57,6 +57,7 @@ static const struct q6cal_route q6cal_routes[MAX_CAL_TYPES] = {
 	[CVP_VOCDEV_CFG_CAL_TYPE] = Q6CAL_VOICE_ROUTE(Q6VOICE_CAL_DEVICE),
 	[ADM_CUST_TOPOLOGY_CAL_TYPE] = { Q6CAL_ADM_CUSTOM },
 	[ADM_AUDPROC_CAL_TYPE] = { Q6CAL_ADM, Q6ADM_CAL_AUDPROC },
+	[ADM_AUDPROC_PERSISTENT_CAL_TYPE] = { Q6CAL_ADM, Q6ADM_CAL_AUDPROC_PERSISTENT },
 	[ADM_AUDVOL_CAL_TYPE] = { Q6CAL_ADM, Q6ADM_CAL_AUDVOL },
 	[ASM_CUST_TOPOLOGY_CAL_TYPE] = { Q6CAL_DMA_ONLY },
 	[ASM_AUDSTRM_CAL_TYPE] = { Q6CAL_DMA_ONLY },
@@ -328,6 +329,12 @@ static bool q6cal_is_lsm_audproc(int type)
 	return type == ADM_LSM_AUDPROC_CAL_TYPE || type == ADM_LSM_AUDPROC_PERSISTENT_CAL_TYPE;
 }
 
+static bool q6cal_is_audproc(int type)
+{
+	return type == ADM_AUDPROC_CAL_TYPE || type == ADM_AUDPROC_PERSISTENT_CAL_TYPE ||
+	       q6cal_is_lsm_audproc(type);
+}
+
 static int q6cal_set(struct q6cal *cal, struct q6cal_slot *slot,
 		     const struct audio_cal_basic *request, size_t size)
 {
@@ -366,10 +373,10 @@ static int q6cal_set(struct q6cal *cal, struct q6cal_slot *slot,
 					    app, acdb_id, 0, slot->buffer, bytes);
 	}
 	if (request->hdr.cal_type != ADM_CUST_TOPOLOGY_CAL_TYPE &&
-	    request->hdr.cal_type != ADM_AUDPROC_CAL_TYPE &&
+	    !q6cal_is_audproc(type) &&
 	    request->hdr.cal_type != AFE_COMMON_RX_CAL_TYPE &&
 	    request->hdr.cal_type != AFE_COMMON_TX_CAL_TYPE &&
-	    request->hdr.cal_type != AFE_LSM_TX_CAL_TYPE && !listen)
+	    request->hdr.cal_type != AFE_LSM_TX_CAL_TYPE)
 		return -EOPNOTSUPP;
 
 	if (bytes) {
@@ -665,8 +672,7 @@ static long q6cal_ioctl_common(struct file *file, unsigned int cmd, void __user 
 		expected = sizeof(struct audio_cal_adm_top);
 	else if (nr == Q6CAL_SET_NR && q6cal_is_voice_topology(request->hdr.cal_type))
 		expected = sizeof(struct audio_cal_voc_top);
-	else if (nr == Q6CAL_SET_NR && (request->hdr.cal_type == ADM_AUDPROC_CAL_TYPE ||
-				       q6cal_is_lsm_audproc(request->hdr.cal_type)))
+	else if (nr == Q6CAL_SET_NR && q6cal_is_audproc(request->hdr.cal_type))
 		expected = sizeof(struct audio_cal_audproc);
 	else if (nr == Q6CAL_SET_NR && (request->hdr.cal_type == AFE_TOPOLOGY_CAL_TYPE ||
 				       request->hdr.cal_type == AFE_LSM_TOPOLOGY_CAL_TYPE))

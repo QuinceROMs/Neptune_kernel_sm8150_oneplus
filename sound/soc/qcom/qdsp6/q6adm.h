@@ -38,6 +38,7 @@ enum q6adm_calibration_type {
 	Q6ADM_CAL_RTAC_AUDVOL,
 	Q6ADM_CAL_LSM_AUDPROC,
 	Q6ADM_CAL_LSM_PERSISTENT,
+	Q6ADM_CAL_AUDPROC_PERSISTENT,
 };
 
 struct q6adm_audproc_key {
