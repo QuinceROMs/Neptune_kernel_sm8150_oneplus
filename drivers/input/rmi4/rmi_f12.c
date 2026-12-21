@@ -317,8 +317,6 @@ static int rmi_f12_s3706_read(struct f12_data *f12)
 		}
 		obj[2] &= 0x0f;
 		obj[4] &= 0x0f;
-		obj[6] &= 0x0f;
-		obj[7] &= 0x0f;
 	}
 
 	return 0;
