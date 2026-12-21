@@ -12,6 +12,7 @@
 #include <linux/limits.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/pm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
@@ -577,7 +578,7 @@ static int stmvl53l1_input_register(struct device *dev, struct stmvl53l1 *data)
 		ABS_TILT_Y, ABS_TOOL_WIDTH, ABS_THROTTLE,
 		ABS_RUDDER, ABS_MISC, ABS_VOLUME,
 	};
-	bool guacamole = of_machine_is_compatible("oneplus,guacamole");
+	bool oneplus = oneplus_sm8150_machine();
 	struct input_dev *input;
 	size_t i;
 
@@ -586,7 +587,7 @@ static int stmvl53l1_input_register(struct device *dev, struct stmvl53l1 *data)
 		return -ENOMEM;
 
 	input->name = STMVL53L1_INPUT_NAME;
-	if (!guacamole)
+	if (!oneplus)
 		input->id.bustype = BUS_I2C;
 	input->dev.groups = stmvl53l1_input_groups;
 	input_set_drvdata(input, data);
@@ -594,8 +595,8 @@ static int stmvl53l1_input_register(struct device *dev, struct stmvl53l1 *data)
 	input_set_abs_params(input, ABS_DISTANCE, 0, 0xff, 0, 0);
 	/* The stock sensor packs unsigned 32-bit samples in auxiliary axes. */
 	for (i = 0; i < ARRAY_SIZE(abs_axes); i++)
-		input_set_abs_params(input, abs_axes[i], guacamole ? 0 : S32_MIN,
-				     guacamole ? -1 : S32_MAX, 0, 0);
+		input_set_abs_params(input, abs_axes[i], oneplus ? 0 : S32_MIN,
+				     oneplus ? -1 : S32_MAX, 0, 0);
 
 	data->input = input;
 	return input_register_device(input);
