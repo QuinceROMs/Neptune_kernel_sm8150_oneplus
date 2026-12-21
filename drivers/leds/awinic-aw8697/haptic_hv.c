@@ -542,26 +542,29 @@ static int aw8697_identify(struct aw_haptic *haptic)
 	return ret ?: -ENODEV;
 }
 
-static void aw8697_calibrate(struct aw_haptic *haptic)
+static int aw8697_calibrate(struct aw_haptic *haptic)
 {
 	const unsigned int nominal = haptic->info.f0_pre;
 	const unsigned int percent = haptic->info.f0_cali_percent;
-	int trim;
+	int ret, trim;
 
 	haptic->func->upload_lra(haptic, AW_WRITE_ZERO);
-	if (haptic->func->get_f0(haptic) ||
+	ret = haptic->func->get_f0(haptic);
+	if (ret ||
 	    haptic->f0 < nominal * (100 - percent) / 100 ||
 	    haptic->f0 > nominal * (100 + percent) / 100) {
 		haptic->f0 = nominal;
-		goto stop;
+		ret = ret ?: -ERANGE;
+		goto restore;
 	}
 
 	trim = DIV_ROUND_CLOSEST(10000 * ((int)haptic->f0 - (int)nominal),
 				 (int)haptic->f0 * AW_F0_TRIM_STEP);
 	haptic->f0_cali_data = trim & 0x3f;
+restore:
 	haptic->func->upload_lra(haptic, AW_F0_CALI_LRA);
-stop:
 	haptic->func->play_stop(haptic);
+	return ret;
 }
 
 static int aw8697_ram_load(struct aw_haptic *haptic,
@@ -1306,19 +1309,17 @@ static ssize_t cali_show(struct device *dev, struct device_attribute *attr,
 			 char *buf)
 {
 	struct aw_haptic *haptic = aw8697_from_led(dev);
-	u32 f0;
+	int ret = 0;
 
-	mutex_lock(&haptic->lock);
+	guard(mutex)(&haptic->lock);
 	if (!haptic->suspended && !haptic->stopping) {
 		aw8697_stop(haptic);
 		haptic->func->upload_lra(haptic, AW_F0_CALI_LRA);
-		haptic->func->get_f0(haptic);
+		ret = haptic->func->get_f0(haptic);
 		haptic->func->play_stop(haptic);
 	}
-	f0 = haptic->f0;
-	mutex_unlock(&haptic->lock);
 
-	return sysfs_emit(buf, "aw8697 cali f0 = %u\n", f0);
+	return ret ?: sysfs_emit(buf, "aw8697 cali f0 = %u\n", haptic->f0);
 }
 
 static ssize_t cali_store(struct device *dev, struct device_attribute *attr,
@@ -1334,15 +1335,13 @@ static ssize_t cali_store(struct device *dev, struct device_attribute *attr,
 	if (!val)
 		return count;
 
-	mutex_lock(&haptic->lock);
-	if (haptic->suspended || haptic->stopping) {
-		mutex_unlock(&haptic->lock);
+	guard(mutex)(&haptic->lock);
+	if (haptic->suspended || haptic->stopping)
 		return -EBUSY;
-	}
+
 	aw8697_stop(haptic);
-	aw8697_calibrate(haptic);
-	mutex_unlock(&haptic->lock);
-	return count;
+	ret = aw8697_calibrate(haptic);
+	return ret ?: count;
 }
 static DEVICE_ATTR_RW(cali);
 
