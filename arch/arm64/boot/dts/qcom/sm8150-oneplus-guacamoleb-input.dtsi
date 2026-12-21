@@ -129,10 +129,6 @@
 &pm8150b_haptics {
 	vdd-supply = <&haptics_boost>;
 
-	effect@5 {
-		qcom,brake-pattern = [03 03 03 03];
-	};
-
 	effect@6 {
 		reg = <6>;
 		qcom,waveform = [7e 7e 7e fe fe];
