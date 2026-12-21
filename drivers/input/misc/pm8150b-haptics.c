@@ -109,6 +109,7 @@ struct pm8150b_haptics {
 	unsigned int shorts;
 	bool powered;
 	bool testing;
+	bool limit_to_rated_voltage;
 };
 
 static int hap_read_drive(struct fwnode_handle *node, u32 *period, u32 *voltage)
@@ -228,6 +229,9 @@ static int hap_set_voltage(struct pm8150b_haptics *hap, u32 voltage, u16 gain)
 	u32 uv = hap->testing ? hap->rated_voltage : voltage;
 
 	uv = mult_frac(uv, gain, HAP_GAIN_MAX);
+	if (hap->limit_to_rated_voltage)
+		uv = min(uv, hap->rated_voltage);
+
 	return regmap_update_bits(hap->map, hap->base + HAP_VMAX, HAP_VMAX_MASK,
 				  FIELD_PREP(HAP_VMAX_MASK, uv / HAP_VMAX_STEP_UV));
 }
@@ -588,6 +592,9 @@ static int hap_probe(struct platform_device *pdev)
 	ret = device_property_read_u32(dev, "qcom,motor-vmax-microvolt", &hap->rated_voltage);
 	if (ret || hap->rated_voltage < HAP_VMAX_STEP_UV || hap->rated_voltage > hap->voltage)
 		return -EINVAL;
+
+	/* Only the OnePlus 7 also uses the resonance rating as a playback ceiling. */
+	hap->limit_to_rated_voltage = of_machine_is_compatible("oneplus,guacamoleb");
 
 	device_for_each_child_node_scoped(dev, node) {
 		ret = hap_read_pattern(hap, node);
