@@ -337,6 +337,7 @@ static enum wcd_mbhc_bias_policy wcd_mbhc_bias_policy(void)
 	case 18857:
 	case 18865:
 	case 19801:
+	case 19861:
 		return WCD_MBHC_BIAS_HEADSET;
 	case 19863:
 		return WCD_MBHC_BIAS_DETECT;

@@ -1158,6 +1158,7 @@ static void gf9508_remove(struct platform_device *pdev)
 static const struct of_device_id gf9508_of_match[] = {
 	{ .compatible = "goodix,gf9508" },
 	{ .compatible = "goodix,gf9558" },
+	{ .compatible = "goodix,gf9608" },
 	{ .compatible = "" }
 };
 
@@ -1218,8 +1219,10 @@ static ssize_t gf9508_proc_fp_id_read(struct file *file, char __user *buf,
 {
 	const char *fp_id;
 
-	if (of_machine_is_compatible("oneplus,hotdog") ||
-	    of_machine_is_compatible("oneplus,hotdogb"))
+	if (of_machine_is_compatible("oneplus,hotdogg"))
+		fp_id = "G_OPTICAL_19861_G5";
+	else if (of_machine_is_compatible("oneplus,hotdog") ||
+		 of_machine_is_compatible("oneplus,hotdogb"))
 		fp_id = "G_OPTICAL_18865_G3";
 	else if (of_machine_is_compatible("oneplus,guacamoleb"))
 		fp_id = "G_OPTICAL_18857_G2_4";
