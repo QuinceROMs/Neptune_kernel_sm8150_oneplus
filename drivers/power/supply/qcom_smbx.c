@@ -595,6 +595,8 @@ struct smb5_battery_limits {
 	unsigned int cool_taper_ua;
 	unsigned int little_cool_taper_ua;
 	unsigned int warm_ua;
+	unsigned int max_fcc_ua;
+	bool needs_curve;
 };
 
 static const struct smb5_battery_limits guacamole_limits = {
@@ -603,6 +605,7 @@ static const struct smb5_battery_limits guacamole_limits = {
 	.cool_taper_ua = 1100000,
 	.little_cool_taper_ua = 1900000,
 	.warm_ua = 1100000,
+	.max_fcc_ua = SMB5_FCC_DEFAULT_MAX_UA,
 };
 
 static const struct smb5_battery_limits guacamoleb_limits = {
@@ -611,7 +614,41 @@ static const struct smb5_battery_limits guacamoleb_limits = {
 	.cool_taper_ua = 1000000,
 	.little_cool_taper_ua = 1750000,
 	.warm_ua = 1050000,
+	.max_fcc_ua = SMB5_FCC_DEFAULT_MAX_UA,
 };
+
+/* Without a validated fast charge profile, use the lower T0 pack limits. */
+static const struct smb5_battery_limits hotdog_limits = {
+	.battery_type = "OP_4085mAh",
+	.cool_ua = 350000,
+	.cool_taper_ua = 350000,
+	.little_cool_taper_ua = 1100000,
+	.warm_ua = 1100000,
+	.max_fcc_ua = 2000000,
+	.needs_curve = true,
+};
+
+static const struct smb5_battery_limits hotdogb_limits = {
+	.battery_type = "OP_3800mAh",
+	.cool_ua = 350000,
+	.cool_taper_ua = 350000,
+	.little_cool_taper_ua = 1050000,
+	.warm_ua = 1050000,
+	.max_fcc_ua = 2000000,
+	.needs_curve = true,
+};
+
+static const struct smb5_battery_limits *smb5_board_limits(void)
+{
+	if (of_machine_is_compatible("oneplus,hotdog"))
+		return &hotdog_limits;
+	if (of_machine_is_compatible("oneplus,hotdogb"))
+		return &hotdogb_limits;
+	if (of_machine_is_compatible("oneplus,guacamoleb"))
+		return &guacamoleb_limits;
+
+	return &guacamole_limits;
+}
 
 enum smb5_charge_guard_state {
 	SMB5_CHARGE_GUARD_IDLE,
@@ -3674,6 +3711,9 @@ static int smb5_check_charge_sample(struct smb_chip *chip,
 	const struct power_supply_battery_info *info = chip->batt_info;
 	int health, ret;
 
+	if (chip->batt_limits->needs_curve && !chip->curve)
+		return -ENODATA;
+
 	if (sample->voltage_uv <= 0 || sample->voltage_uv >= info->overvoltage_limit_uv ||
 	    sample->temperature_decic < info->temp_alert_min * 10 ||
 	    sample->temperature_decic > info->temp_alert_max * 10)
@@ -3947,7 +3987,9 @@ static int smb5_register_charge_guard(struct smb_chip *chip)
 		return -EINVAL;
 
 	ret = smb5_read_charge_curve(chip);
-	if (ret)
+	if (chip->batt_limits->needs_curve && !chip->curve)
+		dev_err(chip->dev, "Missing or invalid battery curve, inhibiting charging\n");
+	else if (ret)
 		dev_warn(chip->dev, "Using basic pack limits without charging curves: %d\n", ret);
 
 	guard(mutex)(&chip->dash_icl.lock);
@@ -3956,7 +3998,7 @@ static int smb5_register_charge_guard(struct smb_chip *chip)
 	    info->constant_charge_current_max_ua >= SDP_CURRENT_UA)
 		chip->max_fcc_ua = clamp_t(unsigned int,
 					   info->constant_charge_current_max_ua,
-					   SDP_CURRENT_UA, SMB5_FCC_DEFAULT_MAX_UA);
+					   SDP_CURRENT_UA, chip->batt_limits->max_fcc_ua);
 	if (power_supply_battery_info_has_prop(chip->batt_info,
 					       POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX) &&
 	    info->constant_charge_voltage_max_uv >= SMB5_FLOAT_VOLTAGE_MIN_UV) {
@@ -5868,14 +5910,14 @@ static int smb_probe(struct platform_device *pdev)
 	chip->mmi_charging_enable = true;
 	chip->otg_switch = true;
 	chip->is_guacamole = oneplus_sm8150_machine();
-	chip->max_fcc_ua = SMB5_FCC_DEFAULT_MAX_UA;
+	chip->batt_limits = smb5_board_limits();
+	chip->max_fcc_ua = chip->batt_limits->max_fcc_ua;
 	chip->max_fv_uv = SMB5_FLOAT_VOLTAGE_DEFAULT_UV;
 	chip->usb_conn_limit_ua = UINT_MAX;
-	chip->batt_limits = of_machine_is_compatible("oneplus,guacamoleb") ?
-			    &guacamoleb_limits : &guacamole_limits;
 	chip->therm.board_ua = SMB5_RP3P0_ICL_UA;
 	chip->therm.band = SMB5_THERM_NORMAL;
-	chip->therm.fcc_ua = SMB5_FCC_BOOT_SAFE_UA;
+	chip->therm.fcc_ua = chip->batt_limits->needs_curve ? SDP_CURRENT_UA :
+			     SMB5_FCC_BOOT_SAFE_UA;
 	chip->therm.fv_uv = SMB5_FLOAT_VOLTAGE_DEFAULT_UV;
 	chip->fastchg_thd = SMB5_SKIN_FASTCHG_THD_DEFAULT;
 	chip->fastchg_lcdoff_thd = SMB5_SKIN_FASTCHG_LCDOFF_THD_DEFAULT;
