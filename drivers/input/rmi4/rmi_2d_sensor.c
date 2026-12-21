@@ -64,6 +64,28 @@ void rmi_2d_sensor_abs_process(struct rmi_2d_sensor *sensor,
 }
 EXPORT_SYMBOL_GPL(rmi_2d_sensor_abs_process);
 
+static bool rmi_2d_is_s3706(struct rmi_2d_sensor *sensor)
+{
+	return sensor->fn->fd.function_number == 0x12 && rmi_s3706_present(sensor->fn->rmi_dev);
+}
+
+static void rmi_s3706_report_size(struct rmi_2d_sensor *sensor,
+				  const struct rmi_2d_sensor_abs_object *obj)
+{
+	struct input_dev *input = sensor->input;
+	u8 major = max(obj->wx, obj->wy);
+
+	/* Only the width estimate uses the low nibbles of the two axes. */
+	input_report_abs(input, ABS_MT_WIDTH_MAJOR, ((obj->wx & 15) + (obj->wy & 15)) / 2);
+
+	/* Both OnePlus panels exclude the top and bottom 54 rows. */
+	if (!obj->x || obj->x >= sensor->max_x || obj->y <= 54 || obj->y >= sensor->max_y - 54)
+		return;
+
+	input_report_abs(input, ABS_MT_PRESSURE, major);
+	input_report_abs(input, ABS_MT_TOUCH_MAJOR, major > 10 ? major : 5);
+}
+
 void rmi_2d_sensor_abs_report(struct rmi_2d_sensor *sensor,
 				struct rmi_2d_sensor_abs_object *obj,
 				int slot)
@@ -98,10 +120,14 @@ void rmi_2d_sensor_abs_report(struct rmi_2d_sensor *sensor,
 
 		input_event(sensor->input, EV_ABS, ABS_MT_POSITION_X, obj->x);
 		input_event(sensor->input, EV_ABS, ABS_MT_POSITION_Y, obj->y);
-		input_event(sensor->input, EV_ABS, ABS_MT_ORIENTATION, wide);
-		input_event(sensor->input, EV_ABS, ABS_MT_PRESSURE, obj->z);
-		input_event(sensor->input, EV_ABS, ABS_MT_TOUCH_MAJOR, major);
-		input_event(sensor->input, EV_ABS, ABS_MT_TOUCH_MINOR, minor);
+		if (rmi_2d_is_s3706(sensor)) {
+			rmi_s3706_report_size(sensor, obj);
+		} else {
+			input_event(input, EV_ABS, ABS_MT_ORIENTATION, wide);
+			input_event(input, EV_ABS, ABS_MT_PRESSURE, obj->z);
+			input_event(input, EV_ABS, ABS_MT_TOUCH_MAJOR, major);
+			input_event(input, EV_ABS, ABS_MT_TOUCH_MINOR, minor);
+		}
 
 		rmi_dbg(RMI_DEBUG_2D_SENSOR, &sensor->input->dev,
 			"%s: obj[%d]: type: 0x%02x X: %d Y: %d Z: %d WX: %d WY: %d\n",
@@ -179,9 +205,14 @@ static void rmi_2d_sensor_set_input_params(struct rmi_2d_sensor *sensor)
 		}
 
 		input_set_abs_params(input, ABS_MT_PRESSURE, 0, 0xff, 0, 0);
-		input_set_abs_params(input, ABS_MT_TOUCH_MAJOR, 0, 0x0f, 0, 0);
-		input_set_abs_params(input, ABS_MT_TOUCH_MINOR, 0, 0x0f, 0, 0);
-		input_set_abs_params(input, ABS_MT_ORIENTATION, 0, 1, 0, 0);
+		if (rmi_2d_is_s3706(sensor)) {
+			input_set_abs_params(input, ABS_MT_TOUCH_MAJOR, 0, 0xff, 0, 0);
+			input_set_abs_params(input, ABS_MT_WIDTH_MAJOR, 0, 0x0f, 0, 0);
+		} else {
+			input_set_abs_params(input, ABS_MT_TOUCH_MAJOR, 0, 0x0f, 0, 0);
+			input_set_abs_params(input, ABS_MT_TOUCH_MINOR, 0, 0x0f, 0, 0);
+			input_set_abs_params(input, ABS_MT_ORIENTATION, 0, 1, 0, 0);
+		}
 		input_set_abs_params(input, ABS_MT_TOOL_TYPE,
 				     0, MT_TOOL_MAX, 0, 0);
 
