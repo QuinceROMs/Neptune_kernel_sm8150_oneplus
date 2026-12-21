@@ -25,7 +25,7 @@
 #define AW_VBAT_REFER				(4200)
 #define AW_VBAT_MIN				(3000)
 #define AW_VBAT_MAX				(4500)
-#define AW_OSC_CALI_ACCURACY			(24)
+#define AW_F0_TRIM_STEP				(25) /* 0.25% per step */
 #define AW_BIT_RESET				(0xAA)
 #define AW869X_F0_FORMULA(f0_reg, coeff)	(1000000000 / ((f0_reg) * (coeff)))
 #define AW869X_VBAT_FORMULA(vbat_code)		(6100 * (vbat_code) / 256)
