@@ -349,11 +349,11 @@ config INPUT_APANEL
 	 be called apanel.
 
 config INPUT_GOODIX_GF9508
-	bool "Goodix GF9508 secure fingerprint sensor controls"
+	bool "Goodix GF9508 and GF9558 secure fingerprint sensor controls"
 	depends on GPIOLIB && NET && OF && ONEPLUS_BOOT_MODE
 	help
-	  Control the Goodix GF9508 sensor's reset, power and interrupt on
-	  OnePlus devices using a secure-world fingerprint HAL.
+	  Control reset, power and interrupts for the Goodix GF9508 and
+	  GF9558 on OnePlus devices using a secure-world fingerprint HAL.
 
 config INPUT_GPIO_BEEPER
 	tristate "Generic GPIO Beeper support"
