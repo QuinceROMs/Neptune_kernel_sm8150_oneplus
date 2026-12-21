@@ -22,7 +22,7 @@ int guacamole_sm8150_revision(void)
 {
 	const struct socinfo *info;
 	size_t size;
-	u32 major;
+	u32 id, major;
 
 	if (!IS_BUILTIN(CONFIG_QCOM_SMEM) || !oneplus_sm8150_machine())
 		return -ENODEV;
@@ -30,7 +30,12 @@ int guacamole_sm8150_revision(void)
 	info = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_HW_SW_BUILD_ID, &size);
 	if (IS_ERR(info))
 		return PTR_ERR(info);
-	if (size < offsetofend(struct socinfo, ver) || le32_to_cpu(info->id) != QCOM_ID_SM8150)
+	if (size < offsetofend(struct socinfo, ver))
+		return -ENODEV;
+
+	id = le32_to_cpu(info->id);
+	if (id != QCOM_ID_SM8150 &&
+	    !(id == QCOM_ID_SM8150P && of_machine_is_compatible("qcom,sm8150p")))
 		return -ENODEV;
 
 	major = SOCINFO_MAJOR(le32_to_cpu(info->ver));
