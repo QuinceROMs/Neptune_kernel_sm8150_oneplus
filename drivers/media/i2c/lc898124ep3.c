@@ -53,8 +53,21 @@
 #define LC898124EP3_TELE_OFILM_FW "onsemi/lc898124ep3-guacamole-telephoto-ofilm.bin"
 #define LC898124EP3_TELE_SEMCO_FW "onsemi/lc898124ep3-guacamole-telephoto-semco.bin"
 #define LC898124EP3_TELE_SEMCO_BMI160_FW "onsemi/lc898124ep3-guacamole-telephoto-semco-bmi160.bin"
-#define LC898124EP3_SO2820		0x02
-#define LC898124EP3_SO3600		0x03
+#define LC898124EP3_HOTDOGB_SEMCO_FW "onsemi/lc898124ep3-hotdogb-semco.bin"
+#define LC898124EP3_HOTDOGB_OFILM_FW "onsemi/lc898124ep3-hotdogb-ofilm.bin"
+#define LC898124EP3_HOTDOG_BACK_FW "onsemi/lc898124ep3-hotdog-semco-back.bin"
+#define LC898124EP3_HOTDOG_TELE_BACK_FW "onsemi/lc898124ep3-hotdog-telephoto-semco-back.bin"
+#define LC898124EP3_HOTDOG_FRONT_FW "onsemi/lc898124ep3-hotdog-semco-front.bin"
+#define LC898124EP3_HOTDOG_TELE_FRONT_FW "onsemi/lc898124ep3-hotdog-telephoto-semco-front.bin"
+
+/* CamX ois_fw_flag values from the OnePlus download tables. */
+#define LC898124EP3_MODEL_0		1
+#define LC898124EP3_MODEL_1		3
+#define LC898124EP3_MODEL_2		4
+
+struct lc898124ep3_axes {
+	s32 xx, xy, yy, yx, zp;
+};
 
 #define LC898124EP3_OTP_SHIFT_OFFSET	0x0170
 #define LC898124EP3_SHIFT_SAMPLES	9
@@ -64,9 +77,9 @@ struct lc898124ep3_program {
 	const char *module;
 	u16 vendor_id;
 	u16 module_id;
-	u8 actuator;
 	u8 gyro;
-	s32 gyro_yx;
+	struct lc898124ep3_axes gyro_axes;
+	struct lc898124ep3_axes accel_axes;
 	u16 pm_words;
 	u16 dma_words;
 	u16 dmb_words;
@@ -83,7 +96,8 @@ static const struct lc898124ep3_program lc898124ep3_so2821 = {
 	.vendor_id = 0x0003,
 	.module_id = 0x0002,
 	.gyro = LC898124EP3_GYRO_LSM6DSM,
-	.gyro_yx = S32_MAX,
+	.gyro_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
+	.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
 	.pm_words = 1974,
 	.dma_words = 21,
 	.dmb_words = 294,
@@ -104,9 +118,9 @@ static const struct lc898124ep3_program lc898124ep3_programs[] = {
 		.module = "ofilm_imx586_lc898124ep3_ois",
 		.vendor_id = 0x0006,
 		.module_id = 0x0602,
-		.actuator = 0x06,
 		.gyro = LC898124EP3_GYRO_LSM6DSM,
-		.gyro_yx = -S32_MAX,
+		.gyro_axes = { 0, S32_MAX, 0, -S32_MAX, S32_MAX },
+		.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
 		.pm_words = 1987,
 		.dma_words = 21,
 		.dmb_words = 290,
@@ -124,9 +138,9 @@ static const struct lc898124ep3_program lc898124ep3_programs[] = {
 		.module = "imx586_lc898124ep3_ois",
 		.vendor_id = 0x0003,
 		.module_id = 0x0202,
-		.actuator = LC898124EP3_SO2820,
 		.gyro = LC898124EP3_GYRO_LSM6DSM,
-		.gyro_yx = S32_MAX,
+		.gyro_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
+		.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
 		.pm_words = 2004,
 		.dma_words = 21,
 		.dmb_words = 295,
@@ -144,9 +158,9 @@ static const struct lc898124ep3_program lc898124ep3_programs[] = {
 		.module = "imx586_lc898124ep3_ois",
 		.vendor_id = 0x0003,
 		.module_id = 0x0203,
-		.actuator = LC898124EP3_SO2820,
 		.gyro = LC898124EP3_GYRO_BMI160,
-		.gyro_yx = S32_MAX,
+		.gyro_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
+		.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
 		.pm_words = 1940,
 		.dma_words = 21,
 		.dmb_words = 294,
@@ -166,9 +180,9 @@ static const struct lc898124ep3_program lc898124ep3_tele_ofilm = {
 	.name = LC898124EP3_TELE_OFILM_FW,
 	.module = "ofilm_s5k3m5_lc898124ep3_ois",
 	.module_id = 0x0702,
-	.actuator = 0x07,
 	.gyro = LC898124EP3_GYRO_LSM6DSM,
-	.gyro_yx = -S32_MAX,
+	.gyro_axes = { 0, S32_MAX, 0, -S32_MAX, S32_MAX },
+	.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
 	.pm_words = 1901,
 	.dma_words = 21,
 	.dmb_words = 290,
@@ -187,8 +201,9 @@ static const struct lc898124ep3_program lc898124ep3_tele_semco = {
 	.name = LC898124EP3_TELE_SEMCO_FW,
 	.module = "s5k3m5_lc898124ep3_ois",
 	.module_id = 0x0302,
-	.actuator = LC898124EP3_SO3600,
 	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { -S32_MAX, 0, -S32_MAX, 0, S32_MAX },
+	.accel_axes = { S32_MAX, 0, -S32_MAX, 0, S32_MAX },
 	.pm_words = 1944,
 	.dma_words = 21,
 	.dmb_words = 295,
@@ -207,8 +222,9 @@ static const struct lc898124ep3_program lc898124ep3_tele_semco_bmi160 = {
 	.name = LC898124EP3_TELE_SEMCO_BMI160_FW,
 	.module = "s5k3m5_lc898124ep3_ois",
 	.module_id = 0x0303,
-	.actuator = LC898124EP3_SO3600,
 	.gyro = LC898124EP3_GYRO_BMI160,
+	.gyro_axes = { -S32_MAX, 0, -S32_MAX, 0, S32_MAX },
+	.accel_axes = { S32_MAX, 0, -S32_MAX, 0, S32_MAX },
 	.pm_words = 1918,
 	.dma_words = 21,
 	.dmb_words = 294,
@@ -220,6 +236,136 @@ static const struct lc898124ep3_program lc898124ep3_tele_semco_bmi160 = {
 		0xf8, 0xc2, 0xb8, 0xa3, 0x35, 0xc9, 0x84, 0x5f,
 		0x0d, 0x48, 0xc2, 0x4c, 0x02, 0xd7, 0xb1, 0xe2,
 		0x9d, 0xa1, 0x66, 0x85, 0x5e, 0x05, 0x29, 0x8f,
+	},
+};
+
+static const struct lc898124ep3_program lc898124ep3_hotdogb_semco = {
+	.name = LC898124EP3_HOTDOGB_SEMCO_FW,
+	.module = "imx586_lc898124ep3_ois",
+	.vendor_id = 3,
+	.module_id = 0x0002,
+	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
+	.accel_axes = { 0, S32_MAX, 0, -S32_MAX, -S32_MAX },
+	.pm_words = 1972,
+	.dma_words = 21,
+	.dmb_words = 294,
+	.pm_checksum = 0x000b8228,
+	.dma_checksum = 0x0800650d,
+	.dmb_checksum = 0xe7829a2f,
+	.digest = {
+		0x3b, 0xd0, 0x13, 0xdf, 0xbb, 0xbd, 0x7b, 0x96,
+		0x2b, 0xcb, 0x1e, 0x2b, 0x4f, 0xb0, 0x27, 0x56,
+		0x09, 0x74, 0x6c, 0xb9, 0x12, 0xf6, 0x23, 0x0d,
+		0x64, 0x39, 0x9b, 0x4a, 0x04, 0xfa, 0x9c, 0x9d,
+	},
+};
+
+static const struct lc898124ep3_program lc898124ep3_hotdogb_ofilm = {
+	.name = LC898124EP3_HOTDOGB_OFILM_FW,
+	.module = "ofilm_imx586_lc898124ep3_ois",
+	.vendor_id = 6,
+	.module_id = 0x0102,
+	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { 0, S32_MAX, 0, -S32_MAX, S32_MAX },
+	.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
+	.pm_words = 1958,
+	.dma_words = 21,
+	.dmb_words = 290,
+	.pm_checksum = 0x000b6eb5,
+	.dma_checksum = 0x0800650d,
+	.dmb_checksum = 0x6b99b192,
+	.digest = {
+		0x11, 0xdb, 0xd2, 0xc6, 0xba, 0xde, 0xb3, 0x29,
+		0x1f, 0x2e, 0xcc, 0x1c, 0xce, 0x4f, 0xb4, 0x2a,
+		0x3c, 0xbe, 0x8c, 0xe8, 0x79, 0x60, 0x9d, 0x0c,
+		0x2c, 0x6a, 0x1c, 0x12, 0x72, 0x90, 0x42, 0x2c,
+	},
+};
+
+static const struct lc898124ep3_program lc898124ep3_hotdog_back = {
+	.name = LC898124EP3_HOTDOG_BACK_FW,
+	.module = "imx586_lc898124ep3_ois",
+	.vendor_id = 3,
+	.module_id = 0x0202,
+	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { -S32_MAX, 0, S32_MAX, 0, S32_MAX },
+	.accel_axes = { S32_MAX, 0, S32_MAX, 0, -S32_MAX },
+	.pm_words = 2004,
+	.dma_words = 21,
+	.dmb_words = 295,
+	.pm_checksum = 0x000bbafd,
+	.dma_checksum = 0x0800650d,
+	.dmb_checksum = 0x2bc23bc8,
+	.digest = {
+		0x48, 0x36, 0xee, 0x9b, 0x38, 0x8e, 0xc0, 0x4e,
+		0x28, 0xab, 0x3e, 0x12, 0x55, 0xf3, 0xf0, 0xec,
+		0x94, 0xab, 0x48, 0x8d, 0x18, 0x2e, 0xea, 0x80,
+		0x8b, 0x76, 0x8f, 0x0a, 0x3f, 0x51, 0x7f, 0x93,
+	},
+};
+
+static const struct lc898124ep3_program lc898124ep3_hotdog_tele_back = {
+	.name = LC898124EP3_HOTDOG_TELE_BACK_FW,
+	.module = "s5k3m5_lc898124ep3_ois",
+	.module_id = 0x0302,
+	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { 0, -S32_MAX, 0, S32_MAX, S32_MAX },
+	.accel_axes = { 0, S32_MAX, 0, S32_MAX, -S32_MAX },
+	.pm_words = 1944,
+	.dma_words = 21,
+	.dmb_words = 295,
+	.pm_checksum = 0x000b50d0,
+	.dma_checksum = 0x0800650d,
+	.dmb_checksum = 0xf7378b41,
+	.digest = {
+		0xff, 0xe5, 0x65, 0xfe, 0xf4, 0x8d, 0xb9, 0xee,
+		0x0a, 0x67, 0xaf, 0x53, 0xf6, 0x6b, 0xd0, 0x94,
+		0xd6, 0x6f, 0x45, 0x55, 0x05, 0x6e, 0x82, 0xd7,
+		0x99, 0x9c, 0x1a, 0xa3, 0x9f, 0xc7, 0x95, 0xe1,
+	},
+};
+
+static const struct lc898124ep3_program lc898124ep3_hotdog_front = {
+	.name = LC898124EP3_HOTDOG_FRONT_FW,
+	.module = "imx586_lc898124ep3_ois",
+	.vendor_id = 3,
+	.module_id = 0x0202,
+	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { -S32_MAX, 0, -S32_MAX, 0, -S32_MAX },
+	.accel_axes = { S32_MAX, 0, S32_MAX, 0, S32_MAX },
+	.pm_words = 2004,
+	.dma_words = 21,
+	.dmb_words = 295,
+	.pm_checksum = 0x000bbafd,
+	.dma_checksum = 0x0800650d,
+	.dmb_checksum = 0x2bc23cc8,
+	.digest = {
+		0x0f, 0xa8, 0x95, 0x83, 0xb4, 0x86, 0xe1, 0x4c,
+		0x1b, 0xa7, 0xc4, 0xb6, 0xef, 0xb6, 0x85, 0xba,
+		0x31, 0x3f, 0x58, 0x3a, 0x33, 0x0e, 0x81, 0xe6,
+		0x7a, 0x80, 0xa2, 0xa8, 0xb6, 0xc1, 0x67, 0x38,
+	},
+};
+
+static const struct lc898124ep3_program lc898124ep3_hotdog_tele_front = {
+	.name = LC898124EP3_HOTDOG_TELE_FRONT_FW,
+	.module = "s5k3m5_lc898124ep3_ois",
+	.module_id = 0x0302,
+	.gyro = LC898124EP3_GYRO_LSM6DSM,
+	.gyro_axes = { 0, S32_MAX, 0, S32_MAX, -S32_MAX },
+	.accel_axes = { 0, S32_MAX, 0, S32_MAX, S32_MAX },
+	.pm_words = 1944,
+	.dma_words = 21,
+	.dmb_words = 295,
+	.pm_checksum = 0x000b50d0,
+	.dma_checksum = 0x0800650d,
+	.dmb_checksum = 0xf7378c41,
+	.digest = {
+		0x2a, 0xe6, 0x37, 0x84, 0x7d, 0x7a, 0x70, 0x0d,
+		0x62, 0xb4, 0x16, 0x4b, 0x95, 0x25, 0x90, 0xa0,
+		0xc9, 0xa2, 0xbc, 0x24, 0x1e, 0xc4, 0x6e, 0xbd,
+		0x62, 0xde, 0xc5, 0xf0, 0xd5, 0x8f, 0x49, 0xc6,
 	},
 };
 
@@ -243,6 +389,9 @@ struct lc898124ep3 {
 	bool gyro_explicit;
 	bool shift_valid;
 	bool telephoto;
+	bool hotdog;
+	bool hotdogb;
+	struct lc898124ep3 *master;
 };
 
 static struct lc898124ep3 *to_lc898124ep3(struct v4l2_subdev *sd)
@@ -456,13 +605,38 @@ lc898124ep3_find_program(u16 vendor_id, u8 gyro)
 	return fallback;
 }
 
+static int lc898124ep3_identify_module(struct lc898124ep3 *ois, u16 vendor_id)
+{
+	const struct lc898124ep3_program *program;
+
+	/*
+	 * The paired 7T Pro tables only contain Semco. CamX supplies
+	 * the gyro position when the first of the two lenses starts.
+	 */
+	if (ois->hotdog)
+		return vendor_id == lc898124ep3_hotdog_back.vendor_id ? 0 : -ENODEV;
+
+	program = device_get_match_data(&ois->client->dev);
+	if (ois->hotdogb)
+		program = vendor_id == lc898124ep3_hotdogb_ofilm.vendor_id ?
+			  &lc898124ep3_hotdogb_ofilm : &lc898124ep3_hotdogb_semco;
+	if (program) {
+		if (program->vendor_id != vendor_id || program->gyro != ois->gyro)
+			return -ENODEV;
+	} else {
+		program = lc898124ep3_find_program(vendor_id, ois->gyro);
+		if (!program)
+			return -ENODEV;
+	}
+	ois->program = program;
+	return 0;
+}
+
 static int lc898124ep3_select_program(struct lc898124ep3 *ois)
 {
 	struct device *dev = &ois->client->dev;
 	struct nvmem_device *eeprom;
 	u8 header[IMX586_OTP_LENS_ID + sizeof(u16)];
-	const struct lc898124ep3_program *program;
-	u16 vendor_id;
 	int ret;
 
 	eeprom = nvmem_device_get(dev, "module");
@@ -477,24 +651,12 @@ static int lc898124ep3_select_program(struct lc898124ep3 *ois)
 		goto put_eeprom;
 	}
 
-	vendor_id = get_unaligned_le16(header);
-	program = device_get_match_data(dev);
-	if (program) {
-		if (program->vendor_id != vendor_id || program->gyro != ois->gyro) {
-			ret = -ENODEV;
-			goto put_eeprom;
-		}
-	} else {
-		program = lc898124ep3_find_program(vendor_id, ois->gyro);
-	}
-	if (!program) {
-		ret = -ENODEV;
+	ret = lc898124ep3_identify_module(ois, get_unaligned_le16(header));
+	if (ret)
 		goto put_eeprom;
-	}
-	ois->program = program;
+
 	if (get_unaligned_le16(header + IMX586_OTP_LENS_ID) != IMX586_OTP_SEMCO_SECOND_LENS)
 		lc898124ep3_read_shift(ois, eeprom);
-	ret = 0;
 
 put_eeprom:
 	nvmem_device_put(eeprom);
@@ -532,13 +694,11 @@ static int lc898124ep3_select_module_program(struct lc898124ep3 *ois,
 {
 	guard(mutex)(&ois->lock);
 	if (!program)
-		program = ois->program;
-	if (!program)
 		return -ENODEV;
 	if (ois->program && ois->program != program)
 		return -ENODEV;
 
-	ois->program = program;
+	WRITE_ONCE(ois->program, program);
 	return 0;
 }
 
@@ -588,18 +748,19 @@ static int lc898124ep3_boot(struct lc898124ep3 *ois,
 			    const struct lc898124ep3_program *program,
 			    u16 *module_id)
 {
-	bool so3600 = program->actuator == LC898124EP3_SO3600;
+	const struct lc898124ep3_axes *g = &program->gyro_axes;
+	const struct lc898124ep3_axes *a = &program->accel_axes;
 	const struct cci_reg_sequence gyro[] = {
-		{ CCI_REG32(0x86a4), so3600 ? (u32)-S32_MAX : 0 },
-		{ CCI_REG32(0x86a8), so3600 ? 0 : S32_MAX },
-		{ CCI_REG32(0x86ac), so3600 ? (u32)-S32_MAX : 0 },
-		{ CCI_REG32(0x86b0), (u32)program->gyro_yx },
-		{ CCI_REG32(0x86c8), S32_MAX },
-		{ CCI_REG32(0x86b4), so3600 ? S32_MAX : 0 },
-		{ CCI_REG32(0x86b8), so3600 ? 0 : S32_MAX },
-		{ CCI_REG32(0x867c), so3600 ? (u32)-S32_MAX : 0 },
-		{ CCI_REG32(0x8680), so3600 ? 0 : S32_MAX },
-		{ CCI_REG32(0x8684), S32_MAX },
+		{ CCI_REG32(0x86a4), (u32)g->xx },
+		{ CCI_REG32(0x86a8), (u32)g->xy },
+		{ CCI_REG32(0x86ac), (u32)g->yy },
+		{ CCI_REG32(0x86b0), (u32)g->yx },
+		{ CCI_REG32(0x86c8), (u32)g->zp },
+		{ CCI_REG32(0x86b4), (u32)a->xx },
+		{ CCI_REG32(0x86b8), (u32)a->xy },
+		{ CCI_REG32(0x867c), (u32)a->yy },
+		{ CCI_REG32(0x8680), (u32)a->yx },
+		{ CCI_REG32(0x8684), (u32)a->zp },
 	};
 	u64 version;
 	u16 id;
@@ -629,8 +790,21 @@ static int lc898124ep3_boot(struct lc898124ep3 *ois,
 }
 
 static const struct lc898124ep3_program *
-lc898124ep3_module_program(const struct lc898124ep3 *ois, bool ofilm)
+lc898124ep3_module_program(const struct lc898124ep3 *ois, bool ofilm, u8 model)
 {
+	if (ois->hotdog) {
+		if (ofilm)
+			return NULL;
+		if (model == LC898124EP3_MODEL_1)
+			return ois->telephoto ? &lc898124ep3_hotdog_tele_back :
+						&lc898124ep3_hotdog_back;
+		if (model == LC898124EP3_MODEL_2)
+			return ois->telephoto ? &lc898124ep3_hotdog_tele_front :
+						&lc898124ep3_hotdog_front;
+		return NULL;
+	}
+	if (model != (ois->hotdogb ? LC898124EP3_MODEL_1 : LC898124EP3_MODEL_0))
+		return NULL;
 	if (ois->telephoto) {
 		if (ofilm)
 			return &lc898124ep3_tele_ofilm;
@@ -641,16 +815,33 @@ lc898124ep3_module_program(const struct lc898124ep3 *ois, bool ofilm)
 	return READ_ONCE(ois->program);
 }
 
-const char *lc898124ep3_module_name(struct v4l2_subdev *sd, bool ofilm)
+const char *lc898124ep3_module_name(struct v4l2_subdev *sd, bool ofilm, u8 model)
 {
-	return lc898124ep3_module_program(to_lc898124ep3(sd), ofilm)->module;
+	const struct lc898124ep3_program *program;
+
+	program = lc898124ep3_module_program(to_lc898124ep3(sd), ofilm, model);
+	return program ? program->module : NULL;
 }
 
-int lc898124ep3_resume(struct v4l2_subdev *sd, bool ofilm)
+int lc898124ep3_resume(struct v4l2_subdev *sd, bool ofilm, u8 model)
 {
 	struct lc898124ep3 *ois = to_lc898124ep3(sd);
-	const struct lc898124ep3_program *program = lc898124ep3_module_program(ois, ofilm);
+	const struct lc898124ep3_program *program;
 	int ret;
+
+	program = lc898124ep3_module_program(ois, ofilm, model);
+	if (!program)
+		return -ENODEV;
+
+	/* Runtime PM can start the gyro supplier before its own CamX init. */
+	if (ois->hotdog && ois->master) {
+		const struct lc898124ep3_program *master;
+
+		master = lc898124ep3_module_program(ois->master, false, model);
+		ret = lc898124ep3_select_module_program(ois->master, master);
+		if (ret)
+			return ret;
+	}
 
 	ret = lc898124ep3_select_module_program(ois, program);
 	if (ret)
@@ -847,7 +1038,8 @@ static int lc898124ep3_link_gyro(struct device *dev, struct lc898124ep3 *ois)
 	int ret;
 
 	node = of_parse_phandle(dev_of_node(dev), "oneplus,gyro-master", 0);
-	if (!of_device_is_compatible(node, LC898124EP3_COMPATIBLE)) {
+	if (!of_device_is_compatible(node, ois->hotdog ? LC898124EP3_HOTDOG_COMPATIBLE :
+						       LC898124EP3_COMPATIBLE)) {
 		of_node_put(node);
 		return -EINVAL;
 	}
@@ -867,10 +1059,11 @@ static int lc898124ep3_link_gyro(struct device *dev, struct lc898124ep3 *ois)
 			if (master_sd) {
 				struct lc898124ep3 *master_ois = to_lc898124ep3(master_sd);
 
+				ois->master = master_ois;
 				ois->gyro = READ_ONCE(master_ois->gyro);
 				ois->gyro_explicit = master_ois->gyro_explicit;
+				ret = 0;
 			}
-			ret = 0;
 		}
 		device_unlock(&master->dev);
 	}
@@ -914,7 +1107,11 @@ static int lc898124ep3_probe(struct i2c_client *client)
 	mutex_init(&ois->lock);
 	ois->client = client;
 	ois->gyro = LC898124EP3_GYRO_LSM6DSM;
-	ois->telephoto = of_device_is_compatible(dev_of_node(dev), LC898124EP3_TELEPHOTO_COMPATIBLE);
+	ois->hotdogb = of_device_is_compatible(dev->of_node, LC898124EP3_HOTDOGB_COMPATIBLE);
+	ois->hotdog = of_device_is_compatible(dev->of_node, LC898124EP3_HOTDOG_COMPATIBLE) ||
+		      of_device_is_compatible(dev->of_node, LC898124EP3_HOTDOG_TELE_COMPATIBLE);
+	ois->telephoto = of_device_is_compatible(dev->of_node, LC898124EP3_TELEPHOTO_COMPATIBLE) ||
+			 of_device_is_compatible(dev->of_node, LC898124EP3_HOTDOG_TELE_COMPATIBLE);
 	if (ois->telephoto) {
 		ret = lc898124ep3_link_gyro(dev, ois);
 		if (ret)
@@ -924,6 +1121,12 @@ static int lc898124ep3_probe(struct i2c_client *client)
 	ret = lc898124ep3_parse_gyro(dev, ois);
 	if (ret)
 		return dev_err_probe(dev, ret, "invalid OIS gyro configuration\n");
+
+	if (ois->hotdog || ois->hotdogb) {
+		if (ois->gyro != LC898124EP3_GYRO_LSM6DSM)
+			return -EINVAL;
+		ois->gyro_explicit = true;
+	}
 
 	if (!ois->telephoto) {
 		ret = lc898124ep3_select_program(ois);
@@ -972,6 +1175,9 @@ static const struct of_device_id lc898124ep3_of_match[] = {
 	{ .compatible = LC898124EP3_COMPATIBLE },
 	{ .compatible = LC898124EP3_STANDALONE_COMPATIBLE, .data = &lc898124ep3_so2821 },
 	{ .compatible = LC898124EP3_TELEPHOTO_COMPATIBLE },
+	{ .compatible = LC898124EP3_HOTDOGB_COMPATIBLE },
+	{ .compatible = LC898124EP3_HOTDOG_COMPATIBLE },
+	{ .compatible = LC898124EP3_HOTDOG_TELE_COMPATIBLE },
 	{ .compatible = "" },
 };
 MODULE_DEVICE_TABLE(of, lc898124ep3_of_match);
@@ -997,3 +1203,9 @@ MODULE_FIRMWARE(LC898124EP3_SEMCO_BMI160_FW);
 MODULE_FIRMWARE(LC898124EP3_TELE_OFILM_FW);
 MODULE_FIRMWARE(LC898124EP3_TELE_SEMCO_FW);
 MODULE_FIRMWARE(LC898124EP3_TELE_SEMCO_BMI160_FW);
+MODULE_FIRMWARE(LC898124EP3_HOTDOGB_SEMCO_FW);
+MODULE_FIRMWARE(LC898124EP3_HOTDOGB_OFILM_FW);
+MODULE_FIRMWARE(LC898124EP3_HOTDOG_BACK_FW);
+MODULE_FIRMWARE(LC898124EP3_HOTDOG_TELE_BACK_FW);
+MODULE_FIRMWARE(LC898124EP3_HOTDOG_FRONT_FW);
+MODULE_FIRMWARE(LC898124EP3_HOTDOG_TELE_FRONT_FW);

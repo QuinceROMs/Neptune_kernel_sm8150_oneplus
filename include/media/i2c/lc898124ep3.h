@@ -26,8 +26,12 @@ enum lc898124ep3_register {
 #define LC898124EP3_STANDALONE_COMPATIBLE	"oneplus,guacamoleb-lc898124ep3"
 #define LC898124EP3_TELEPHOTO_COMPATIBLE	"oneplus,guacamole-lc898124ep3-telephoto"
 
-const char *lc898124ep3_module_name(struct v4l2_subdev *sd, bool ofilm);
-int lc898124ep3_resume(struct v4l2_subdev *sd, bool ofilm);
+#define LC898124EP3_HOTDOGB_COMPATIBLE	"oneplus,hotdogb-lc898124ep3"
+#define LC898124EP3_HOTDOG_COMPATIBLE	"oneplus,hotdog-lc898124ep3"
+#define LC898124EP3_HOTDOG_TELE_COMPATIBLE	"oneplus,hotdog-lc898124ep3-telephoto"
+
+const char *lc898124ep3_module_name(struct v4l2_subdev *sd, bool ofilm, u8 model);
+int lc898124ep3_resume(struct v4l2_subdev *sd, bool ofilm, u8 model);
 int lc898124ep3_suspend(struct v4l2_subdev *sd);
 int lc898124ep3_set_mode(struct v4l2_subdev *sd,
 			 enum lc898124ep3_register reg, u32 value);
