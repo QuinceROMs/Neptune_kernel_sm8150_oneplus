@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+/ {
+	compatible = "qcom,sm8150-mtp", "qcom,sm8150", "qcom,mtp";
+	qcom,board-id = <8 0>;
+};
+
+/* ABL marks unavailable parts in the overlay before merging it into the DTB. */
+&{/} {
+	soc {
+		qcom,kgsl-3d0 {
+			status = "okay";
+			oneplus,partial-goods = <&gpu &gmu &adreno_smmu &gpucc>;
+		};
+
+		qcom,vidc {
+			status = "okay";
+			oneplus,partial-goods = <&venus &videocc>;
+		};
+
+		qcom,cam-req-mgr {
+			status = "okay";
+			oneplus,partial-goods = <&camss &cci0 &cam_fd &cam_jpeg
+						 &cam_icp &cam_lrme &camcc>;
+		};
+
+		qcom,mdss_mdp {
+			status = "okay";
+			oneplus,partial-goods = <&mdss &dispcc>;
+		};
+
+		qcom,lpass {
+			status = "okay";
+			oneplus,partial-goods = <&remoteproc_adsp>;
+		};
+
+		qcom,turing {
+			status = "okay";
+			oneplus,partial-goods = <&remoteproc_cdsp>;
+		};
+
+		qcom,ssc {
+			status = "okay";
+			oneplus,partial-goods = <&remoteproc_slpi>;
+		};
+	};
+};

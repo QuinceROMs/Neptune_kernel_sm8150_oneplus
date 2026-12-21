@@ -20473,6 +20473,8 @@ ONEPLUS GUACAMOLE BOARD SUPPORT
 M:	0wnerDied <l7z@0b1t.tech>
 S:	Maintained
 F:	Documentation/ABI/testing/sysfs-pwr-on-off-reason
+F:	arch/arm64/boot/dts/qcom/sm8150-oneplus-abl.dtsi
+F:	arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamole*.dtso
 F:	drivers/soc/qcom/guacamole-rq-stats.c
 F:	drivers/soc/qcom/guacamole-touch-boost.c
 F:	drivers/soc/qcom/guacamole.c
