@@ -629,7 +629,7 @@ int q6adm_map_cal_slot(struct device *dev, enum q6adm_calibration_type type, u32
 	struct q6adm *adm;
 	int ret;
 
-	if (type > Q6ADM_CAL_LSM_PERSISTENT)
+	if (type > Q6ADM_CAL_AUDPROC_PERSISTENT)
 		return -EINVAL;
 	guard(device)(dev);
 	if (dev->driver != &qcom_q6adm_driver.driver || !device_is_bound(dev))
@@ -1284,7 +1284,8 @@ static int q6adm_apply_audproc(struct q6adm *adm, struct q6copp *copp,
 			      enum q6adm_cal_path path, enum q6adm_calibration_type type)
 {
 	const struct q6adm_audproc_key *key = &copp->cal_key;
-	u64 *generation = type == Q6ADM_CAL_LSM_PERSISTENT ?
+	bool persistent = type == Q6ADM_CAL_LSM_PERSISTENT || type == Q6ADM_CAL_AUDPROC_PERSISTENT;
+	u64 *generation = persistent ?
 		&copp->persistent_generation : &copp->audproc_generation;
 	struct q6adm_calibration_slot *cal;
 	struct q6adm_calibration_params_packet pkt = {
@@ -1445,9 +1446,9 @@ int q6adm_matrix_map(struct device *dev, int path,
 		int cal_ret = q6adm_apply_audproc(adm, copps[i], cal_path,
 			listen ? Q6ADM_CAL_LSM_AUDPROC : Q6ADM_CAL_AUDPROC);
 
-		if (!cal_ret && listen)
+		if (!cal_ret)
 			cal_ret = q6adm_apply_audproc(adm, copps[i], cal_path,
-						      Q6ADM_CAL_LSM_PERSISTENT);
+				listen ? Q6ADM_CAL_LSM_PERSISTENT : Q6ADM_CAL_AUDPROC_PERSISTENT);
 		if (cal_ret == -EINVAL || cal_ret == -EREMOTEIO) {
 			dev_warn_ratelimited(dev,
 					     "ADM cal rejected port=%#x topo=%#x: %d\n",
