@@ -692,6 +692,10 @@ static const struct aw_haptic_dts_info guacamole_haptics = {
 	.f0_coeff = 260,
 	.f0_cali_percent = 7,
 	.cont_drv_lvl = 60,
+	.cont_drv_lvl_ov = 125,
+	.cont_td = { 0x00, 0x9a },
+	.cont_zc_thr = { 0x0f, 0xf1 },
+	.cont_num_brk = 3,
 	.f0_trace_parameter = { 0x05, 0x03, 0x02, 0x0f },
 	.bemf_config = { 0x10, 0x08, 0x03, 0xf8 },
 	.bstdbg = { 0x30, 0xeb, 0xd4 },
@@ -939,6 +943,8 @@ static int aw8697_play_ram(struct aw_haptic *haptic, bool loop)
 
 static int aw8697_play_cont(struct aw_haptic *haptic)
 {
+	int ret;
+
 	if (haptic->suspended || haptic->stopping)
 		return -EBUSY;
 	if (haptic->feedback_disabled)
@@ -950,8 +956,17 @@ static int aw8697_play_cont(struct aw_haptic *haptic)
 
 	aw8697_stop(haptic);
 	haptic->func->upload_lra(haptic, AW_F0_CALI_LRA);
-	haptic->func->set_gain(haptic, aw8697_scale_gain(haptic, haptic->gain));
+	ret = haptic->func->set_gain(haptic, aw8697_scale_gain(haptic, haptic->gain));
+	if (ret)
+		return ret;
+
 	haptic->func->play_mode(haptic, AW_CONT_MODE);
+	ret = haptic->func->cont_config(haptic, aw8697_profile_f0(haptic->f0));
+	if (ret) {
+		haptic->func->play_stop(haptic);
+		return ret;
+	}
+
 	haptic->func->play_go(haptic, true);
 	pm_stay_awake(haptic->dev);
 	haptic->state = 1;
