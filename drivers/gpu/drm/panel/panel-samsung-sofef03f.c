@@ -4,6 +4,7 @@
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/input/goodix-gf9508.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -12,10 +13,18 @@
 
 #include <drm/display/drm_dsc.h>
 #include <drm/drm_crtc.h>
+#include <drm/drm_drv.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
+#include <drm/drm_vblank.h>
 #include <drm/panel-samsung-oneplus.h>
+
+enum sofef03f_fod_state {
+	SOFEF03F_FOD_OFF,
+	SOFEF03F_FOD_ON,
+	SOFEF03F_FOD_RESTORE,
+};
 
 struct sofef03f {
 	struct drm_panel panel;
@@ -27,10 +36,15 @@ struct sofef03f {
 	struct gpio_desc *reset;
 	struct gpio_desc *vddd;
 	struct mutex io_lock; /* Serialize brightness writes with doze transitions. */
+	struct mutex connector_lock; /* Serialize connector replacement with teardown. */
 	enum msm_dpu_panel_power_state power;
+	enum sofef03f_fod_state fod;
+	u16 brightness;
 	bool tmo;
 	bool high_refresh;
 	bool registered;
+	bool fod_registered;
+	bool stopping;
 };
 
 struct sofef03f_cmd {
@@ -181,6 +195,175 @@ static int sofef03f_send(struct sofef03f *ctx, const struct sofef03f_cmd *cmds,
 	return 0;
 }
 
+static const struct sofef03f_cmd sofef03f_fod_on[] = {
+	DCS_LONG(0, 0xf0, 0x5a, 0x5a),
+	DCS_LONG(0, 0xb0, 0x05),
+	DCS_LONG(0, 0xb7, 0x13),
+	DCS_LONG(0, 0xf0, 0xa5, 0xa5),
+	DCS_LONG(0, 0xf0, 0x5a, 0x5a),
+	DCS_LONG(0, 0xb0, 0x01),
+	DCS_LONG(0, 0xb7, 0x5b),
+	DCS_LONG(0, 0xf0, 0xa5, 0xa5),
+	DCS_LONG(0, 0x53, 0xe0),
+	DCS_LONG(0, 0x51, 0x01, 0x84),
+	DCS_LONG(0, 0xf0, 0x5a, 0x5a),
+	DCS_LONG(0, 0xb0, 0x01),
+	DCS_LONG(0, 0xb7, 0x53),
+	DCS_LONG(0, 0xf0, 0xa5, 0xa5),
+};
+
+struct sofef03f_alpha {
+	u16 level;
+	u8 alpha;
+};
+
+static const struct sofef03f_alpha sofef03f_curve[] = {
+	{ 0, 255 }, { 1, 241 }, { 2, 236 }, { 3, 234 }, { 4, 232 },
+	{ 6, 230 }, { 10, 225 }, { 20, 215 }, { 30, 208 }, { 45, 197 },
+	{ 70, 184 }, { 100, 175 }, { 150, 160 }, { 227, 142 }, { 300, 128 },
+	{ 400, 115 }, { 500, 100 }, { 600, 82 }, { 800, 66 }, { 1023, 30 },
+};
+
+/* 19863 uses a longer calibration curve even though DBV stops at 1023. */
+static const struct sofef03f_alpha sofef03f_tmo_curve[] = {
+	{ 0, 255 }, { 2, 239 }, { 4, 234 }, { 6, 233 }, { 8, 229 },
+	{ 10, 227 }, { 20, 224 }, { 40, 216 }, { 60, 208 }, { 90, 205 },
+	{ 140, 197 }, { 200, 185 }, { 300, 174 }, { 450, 159 }, { 600, 147 },
+	{ 800, 122 }, { 1000, 103 }, { 1200, 82 }, { 1400, 73 }, { 1600, 60 },
+	{ 1800, 47 }, { 2047, 30 },
+};
+
+static int sofef03f_dim_alpha(void *data, enum msm_dpu_fingerprint_scene scene)
+{
+	struct sofef03f *ctx = data;
+	const struct sofef03f_alpha *curve = ctx->tmo ? sofef03f_tmo_curve : sofef03f_curve;
+	unsigned int count = ctx->tmo ? ARRAY_SIZE(sofef03f_tmo_curve) : ARRAY_SIZE(sofef03f_curve);
+	unsigned int i;
+
+	guard(mutex)(&ctx->io_lock);
+	if (ctx->power == MSM_DPU_PANEL_OFF ||
+	    (scene == MSM_DPU_FINGERPRINT_NORMAL && !ctx->brightness))
+		return -EPIPE;
+
+	for (i = 1; i < count; i++) {
+		int x = ctx->brightness - curve[i - 1].level;
+		int width = curve[i].level - curve[i - 1].level;
+		int drop = curve[i - 1].alpha - curve[i].alpha;
+
+		if (x > width)
+			continue;
+
+		/* Both panel calibrations include the OnePlus quadratic correction. */
+		return curve[i - 1].alpha - DIV_ROUND_CLOSEST(x * drop, width) -
+		       2 * x * (width - x) / (drop * width);
+	}
+
+	return curve[count - 1].alpha;
+}
+
+static int sofef03f_wait_te(struct drm_connector *connector)
+{
+	struct drm_crtc *crtc = connector->state ? connector->state->crtc : NULL;
+	u64 seq;
+	long left;
+	int ret;
+
+	if (!crtc)
+		return -EPIPE;
+	ret = drm_crtc_vblank_get(crtc);
+	if (ret)
+		return ret;
+
+	seq = drm_crtc_vblank_count(crtc);
+	left = wait_event_timeout(*drm_crtc_vblank_waitqueue(crtc),
+				  drm_crtc_vblank_count(crtc) != seq, msecs_to_jiffies(17));
+	drm_crtc_vblank_put(crtc);
+	if (!left)
+		return -ETIMEDOUT;
+
+	usleep_range(5500, 5600);
+	return 0;
+}
+
+static int sofef03f_fod_off(struct sofef03f *ctx)
+{
+	int ret;
+
+	lockdep_assert_held(&ctx->io_lock);
+	if (ctx->fod == SOFEF03F_FOD_OFF)
+		return 0;
+
+	/* The normal and doze fingerprint exits both use the three NOLP packets. */
+	ctx->fod = SOFEF03F_FOD_RESTORE;
+	ret = sofef03f_send(ctx, sofef03f_nolp, ARRAY_SIZE(sofef03f_nolp), 0);
+	if (!ret && ctx->power == MSM_DPU_PANEL_ON)
+		ret = mipi_dsi_dcs_set_display_brightness_large(ctx->dsi, ctx->brightness);
+	if (ret < 0) {
+		mipi_dsi_dcs_set_display_brightness_large(ctx->dsi, 0);
+		return ret;
+	}
+
+	ctx->fod = SOFEF03F_FOD_OFF;
+	return 0;
+}
+
+static int sofef03f_fod_hbm(void *data, enum msm_dpu_fingerprint_scene scene, bool enable)
+{
+	struct sofef03f *ctx = data;
+	bool doze = scene == MSM_DPU_FINGERPRINT_DOZE;
+	int ret;
+
+	guard(mutex)(&ctx->panel.follower_lock);
+	if (enable && !gf9508_panel_sensor_available_locked(&ctx->panel))
+		return -ENODEV;
+
+	guard(mutex)(&ctx->io_lock);
+	if (!enable)
+		return sofef03f_fod_off(ctx);
+
+	if (ctx->power == MSM_DPU_PANEL_OFF ||
+	    (doze && ctx->power == MSM_DPU_PANEL_ON) ||
+	    (!doze && (ctx->power != MSM_DPU_PANEL_ON || !ctx->brightness)))
+		return -EPIPE;
+	if (ctx->fod == SOFEF03F_FOD_ON)
+		return 0;
+
+	if (ctx->fod == SOFEF03F_FOD_RESTORE) {
+		ret = sofef03f_fod_off(ctx);
+		if (ret)
+			return ret;
+	}
+
+	if (!doze) {
+		ret = sofef03f_wait_te(ctx->connector);
+		if (ret)
+			return ret;
+	}
+
+	ctx->fod = SOFEF03F_FOD_ON;
+	ret = sofef03f_send(ctx, sofef03f_fod_on, ARRAY_SIZE(sofef03f_fod_on), 0);
+	if (ret)
+		sofef03f_fod_off(ctx);
+	return ret;
+}
+
+static void sofef03f_fod_ready(void *data, bool ready)
+{
+	struct sofef03f *ctx = data;
+
+	guard(mutex)(&ctx->panel.follower_lock);
+	guard(mutex)(&ctx->io_lock);
+	ready = ready && ctx->fod == SOFEF03F_FOD_ON && ctx->power != MSM_DPU_PANEL_OFF &&
+		(ctx->power != MSM_DPU_PANEL_ON || ctx->brightness);
+	gf9508_report_display_ready_locked(&ctx->panel, ready);
+}
+
+static const struct msm_dpu_fingerprint_panel_ops sofef03f_fod_ops = {
+	.read_dim_alpha = sofef03f_dim_alpha,
+	.set_hbm = sofef03f_fod_hbm,
+	.report_ready = sofef03f_fod_ready,
+};
+
 static void sofef03f_power_off(struct sofef03f *ctx)
 {
 	gpiod_set_value_cansleep(ctx->vddd, 0);
@@ -227,11 +410,30 @@ static bool sofef03f_high_refresh(struct drm_connector *connector)
 			      DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK);
 }
 
+static int sofef03f_switch_lp(struct sofef03f *ctx, bool entering)
+{
+	int ret;
+
+	/* LP2 retains the LP1 programming, including any active FOD. */
+	if (entering && ctx->power != MSM_DPU_PANEL_ON)
+		return 0;
+
+	ret = sofef03f_fod_off(ctx);
+	if (ret)
+		return ret;
+
+	if (entering)
+		return sofef03f_send(ctx, sofef03f_lp1, ARRAY_SIZE(sofef03f_lp1), 0);
+	if (ctx->tmo)
+		return sofef03f_send(ctx, sofef03f_tmo_nolp, ARRAY_SIZE(sofef03f_tmo_nolp), 0);
+	return sofef03f_send(ctx, sofef03f_nolp, ARRAY_SIZE(sofef03f_nolp), 0);
+}
+
 static void sofef03f_lp_changed(void *data, enum msm_dpu_panel_power_state state)
 {
 	struct sofef03f *ctx = data;
 	bool entering = state != MSM_DPU_PANEL_ON;
-	int ret = 0;
+	int ret;
 
 	if (state == MSM_DPU_PANEL_OFF)
 		return;
@@ -240,18 +442,11 @@ static void sofef03f_lp_changed(void *data, enum msm_dpu_panel_power_state state
 		if (ctx->power == MSM_DPU_PANEL_OFF || ctx->power == state)
 			return;
 
-		/* LP2 retains the LP1 programming. */
-		if (entering && ctx->power == MSM_DPU_PANEL_ON)
-			ret = sofef03f_send(ctx, sofef03f_lp1, ARRAY_SIZE(sofef03f_lp1), 0);
-		else if (!entering && ctx->tmo)
-			ret = sofef03f_send(ctx, sofef03f_tmo_nolp,
-					    ARRAY_SIZE(sofef03f_tmo_nolp), 0);
-		else if (!entering)
-			ret = sofef03f_send(ctx, sofef03f_nolp, ARRAY_SIZE(sofef03f_nolp), 0);
-
+		ret = sofef03f_switch_lp(ctx, entering);
 		if (ret) {
 			dev_err_ratelimited(&ctx->dsi->dev, "Doze transition failed: %d\n", ret);
 			ctx->power = MSM_DPU_PANEL_OFF;
+			ctx->fod = SOFEF03F_FOD_OFF;
 			msm_dpu_report_panel_dead(ctx->connector);
 			return;
 		}
@@ -292,7 +487,8 @@ static int sofef03f_prepare(struct drm_panel *panel)
 	gpiod_set_value_cansleep(ctx->reset, 0);
 	usleep_range(10000, 11000);
 
-	ctx->high_refresh = sofef03f_high_refresh(ctx->connector);
+	scoped_guard(mutex, &ctx->io_lock)
+		ctx->high_refresh = sofef03f_high_refresh(ctx->connector);
 	ret = sofef03f_send(ctx, sofef03f_on, ARRAY_SIZE(sofef03f_on), MIPI_DSI_MSG_USE_LPM);
 	if (ret) {
 		sofef03f_power_off(ctx);
@@ -301,13 +497,6 @@ static int sofef03f_prepare(struct drm_panel *panel)
 
 	scoped_guard(mutex, &ctx->io_lock)
 		ctx->power = MSM_DPU_PANEL_ON;
-	if (ctx->connector) {
-		ret = msm_dpu_register_panel_ops(ctx->connector, &sofef03f_panel_ops, ctx);
-		if (!ret)
-			ctx->registered = true;
-		else
-			dev_warn(&ctx->dsi->dev, "Doze unavailable: %d\n", ret);
-	}
 
 	samsung_oneplus_panel_notify_vrefresh(ctx->high_refresh ? 90 : 60);
 	samsung_oneplus_panel_notify_power(MSM_DPU_PANEL_ON);
@@ -319,12 +508,11 @@ static int sofef03f_unprepare(struct drm_panel *panel)
 	struct sofef03f *ctx = container_of(panel, struct sofef03f, panel);
 	struct mipi_dsi_device *dsi = ctx->dsi;
 
-	if (ctx->registered) {
-		msm_dpu_unregister_panel_ops(ctx->connector);
-		ctx->registered = false;
-	}
-	scoped_guard(mutex, &ctx->io_lock)
+	scoped_guard(mutex, &ctx->io_lock) {
 		ctx->power = MSM_DPU_PANEL_OFF;
+		ctx->fod = SOFEF03F_FOD_OFF;
+	}
+	gf9508_report_display_ready_locked(panel, false);
 	samsung_oneplus_panel_notify_power(MSM_DPU_PANEL_OFF);
 	if (mipi_dsi_dcs_set_display_off(dsi) < 0)
 		dev_warn(&dsi->dev, "Failed to blank panel\n");
@@ -337,13 +525,77 @@ static int sofef03f_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
+static void sofef03f_disconnect(struct sofef03f *ctx)
+{
+	struct drm_connector *connector = ctx->connector;
+	struct drm_device *dev;
+
+	lockdep_assert_held(&ctx->connector_lock);
+	if (!connector)
+		return;
+
+	dev = connector->dev;
+	if (ctx->fod_registered)
+		samsung_oneplus_unregister_fod(connector);
+	if (ctx->registered)
+		msm_dpu_unregister_panel_ops(connector);
+	ctx->registered = false;
+	ctx->fod_registered = false;
+	scoped_guard(mutex, &ctx->io_lock)
+		ctx->connector = NULL;
+	drm_connector_put(connector);
+	drm_dev_put(dev);
+}
+
+static void sofef03f_stop(void *data)
+{
+	struct sofef03f *ctx = data;
+
+	guard(mutex)(&ctx->connector_lock);
+	ctx->stopping = true;
+	sofef03f_disconnect(ctx);
+}
+
+/* DPU callbacks take follower_lock. Never register from prepare/unprepare. */
+static void sofef03f_connect(struct sofef03f *ctx, struct drm_connector *connector)
+{
+	int ret;
+
+	guard(mutex)(&ctx->connector_lock);
+	if (ctx->stopping)
+		return;
+	if (ctx->connector != connector) {
+		sofef03f_disconnect(ctx);
+		drm_dev_get(connector->dev);
+		drm_connector_get(connector);
+		scoped_guard(mutex, &ctx->io_lock)
+			ctx->connector = connector;
+	}
+
+	if (!ctx->registered) {
+		ret = msm_dpu_register_panel_ops(connector, &sofef03f_panel_ops, ctx);
+		if (ret) {
+			dev_warn_ratelimited(&ctx->dsi->dev, "Doze unavailable: %d\n", ret);
+			return;
+		}
+		ctx->registered = true;
+	}
+	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_FOD) && !ctx->fod_registered) {
+		ret = samsung_oneplus_register_fod(connector, &sofef03f_fod_ops, ctx);
+		if (ret)
+			dev_warn_ratelimited(&ctx->dsi->dev, "Fingerprint unavailable: %d\n", ret);
+		else
+			ctx->fod_registered = true;
+	}
+}
+
 static int sofef03f_get_modes(struct drm_panel *panel, struct drm_connector *connector)
 {
 	struct sofef03f *ctx = container_of(panel, struct sofef03f, panel);
 	struct drm_display_mode *mode;
 	unsigned int i;
 
-	ctx->connector = connector;
+	sofef03f_connect(ctx, connector);
 	for (i = 0; i < ARRAY_SIZE(sofef03f_modes); i++) {
 		mode = drm_mode_duplicate(connector->dev, &sofef03f_modes[i]);
 		if (!mode)
@@ -369,10 +621,19 @@ static int sofef03f_set_brightness(struct backlight_device *bl)
 	struct sofef03f *ctx = bl_get_data(bl);
 
 	guard(mutex)(&ctx->io_lock);
-	if (ctx->power != MSM_DPU_PANEL_ON || backlight_is_blank(bl))
+	if (backlight_is_blank(bl))
 		return 0;
 
-	return mipi_dsi_dcs_set_display_brightness_large(ctx->dsi, backlight_get_brightness(bl));
+	ctx->brightness = backlight_get_brightness(bl);
+	if (ctx->power != MSM_DPU_PANEL_ON)
+		return 0;
+	if (ctx->fod == SOFEF03F_FOD_RESTORE ||
+	    (!ctx->brightness && ctx->fod == SOFEF03F_FOD_ON))
+		return sofef03f_fod_off(ctx);
+	if (ctx->fod == SOFEF03F_FOD_ON)
+		return 0;
+
+	return mipi_dsi_dcs_set_display_brightness_large(ctx->dsi, ctx->brightness);
 }
 
 static const struct backlight_ops sofef03f_bl_ops = {
@@ -418,6 +679,8 @@ static int sofef03f_probe(struct mipi_dsi_device *dsi)
 		return dev_err_probe(dev, PTR_ERR(ctx->vddd), "Missing VDDD GPIO\n");
 
 	mutex_init(&ctx->io_lock);
+	mutex_init(&ctx->connector_lock);
+	ctx->brightness = props.brightness;
 	ctx->tmo = !of_property_read_u32(of_root, "oplus,dtsi_no", &project) &&
 		   project == 19863;
 	ctx->dsi = dsi;
@@ -447,7 +710,11 @@ static int sofef03f_probe(struct mipi_dsi_device *dsi)
 	if (ret)
 		return ret;
 
-	return devm_mipi_dsi_attach(dev, dsi);
+	ret = devm_mipi_dsi_attach(dev, dsi);
+	if (ret)
+		return ret;
+
+	return devm_add_action_or_reset(dev, sofef03f_stop, ctx);
 }
 
 static const struct of_device_id sofef03f_of_match[] = {
