@@ -15,6 +15,7 @@
 #include <linux/notifier.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -314,12 +315,12 @@ static int wcd934x_enable_3v3(struct device *dev)
 	struct regulator *supply;
 	int ret;
 
-	if (!of_machine_is_compatible("oneplus,guacamole")) {
+	if (!oneplus_sm8150_machine()) {
 		ret = devm_regulator_get_enable_optional(dev, "vdd-3v3");
 		return ret == -ENODEV ? 0 : ret;
 	}
 
-	/* The OnePlus 7 Pro wires the static codec rail to shared bobc1. */
+	/* The OnePlus 7 series wires the static codec rail to shared bobc1. */
 	supply = devm_regulator_get_optional(dev, "vdd-3v3");
 	if (IS_ERR(supply))
 		return PTR_ERR(supply) == -ENODEV ? 0 : PTR_ERR(supply);
