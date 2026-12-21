@@ -1474,6 +1474,7 @@
 			reg = <0x5a>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&aw8697_default>;
+			oneplus,actuator-id = <619>;
 			reset-gpios = <&tlmm 116 GPIO_ACTIVE_LOW>;
 			interrupts-extended = <&tlmm 24 IRQ_TYPE_EDGE_FALLING>;
 		};

@@ -53,6 +53,7 @@
 };
 
 &aw8697 {
+	oneplus,actuator-id = <1040>;
 	status = "okay";
 };
 
