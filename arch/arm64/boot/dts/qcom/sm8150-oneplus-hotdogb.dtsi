@@ -120,7 +120,8 @@
 };
 
 &cci1_i2c0 {
-	qcom,fast-plus-addresses = <0x29 0x3e 0x54>;
+	qcom,fast-plus-addresses = <0x3e 0x54>;
+	/delete-node/ proximity@29;
 
 	hotdogb_ois: ois@3e {
 		compatible = "oneplus,hotdogb-lc898124ep3";
