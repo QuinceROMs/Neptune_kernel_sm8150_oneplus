@@ -325,7 +325,7 @@ CONFIG_PCI=y
 CONFIG_PCIE_QCOM=y
 # CONFIG_PCI_PWRCTRL_TC9563 is not set
 CONFIG_DRIVER_DEFERRED_PROBE_TIMEOUT=10
-CONFIG_EXTRA_FIRMWARE="regulatory.db regulatory.db.p7s onsemi/lc898124ep3-guacamole-ofilm.bin onsemi/lc898124ep3-guacamole-semco.bin onsemi/lc898124ep3-guacamole-semco-bmi160.bin onsemi/lc898124ep3-guacamole-telephoto-ofilm.bin onsemi/lc898124ep3-guacamole-telephoto-semco.bin onsemi/lc898124ep3-guacamole-telephoto-semco-bmi160.bin onsemi/lc898124ep3-guacamoleb-semco.bin samsung/s5k3m5-guacamole-v103.bin sony/imx586-guacamole.bin sony/imx586-guacamole-modes.bin sony/imx586-guacamole-seamless.bin sony/imx481-guacamole.bin sony/imx481-guacamole-modes.bin sony/imx471-guacamole-sunny.bin sony/imx471-guacamole-sunny-modes.bin"
+CONFIG_EXTRA_FIRMWARE="regulatory.db regulatory.db.p7s onsemi/lc898124ep3-guacamole-ofilm.bin onsemi/lc898124ep3-guacamole-semco.bin onsemi/lc898124ep3-guacamole-semco-bmi160.bin onsemi/lc898124ep3-guacamole-telephoto-ofilm.bin onsemi/lc898124ep3-guacamole-telephoto-semco.bin onsemi/lc898124ep3-guacamole-telephoto-semco-bmi160.bin onsemi/lc898124ep3-guacamoleb-semco.bin onsemi/lc898124ep3-hotdogb-ofilm.bin onsemi/lc898124ep3-hotdogb-semco.bin samsung/s5k3m5-guacamole-v103.bin sony/imx586-guacamole.bin sony/imx586-guacamole-modes.bin sony/imx586-guacamole-seamless.bin sony/imx481-guacamole.bin sony/imx481-guacamole-modes.bin sony/imx471-guacamole-sunny.bin sony/imx471-guacamole-sunny-modes.bin"
 CONFIG_EXTRA_FIRMWARE_DIR="firmware"
 CONFIG_FW_LOADER_USER_HELPER=y
 CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y
