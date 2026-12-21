@@ -41,11 +41,11 @@
 };
 
 &nfc_default_state {
-	pins = "gpio41", "gpio48", "gpio49";
+	pins = "gpio41", "gpio42", "gpio48";
 };
 
 &nfc_sleep_state {
-	pins = "gpio41", "gpio48", "gpio49";
+	pins = "gpio41", "gpio42", "gpio48";
 };
 
 &touchscreen {
