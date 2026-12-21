@@ -32,4 +32,5 @@
 
 &touchscreen {
 	firmware-name = "tp/19801/FW_S6SY761_SAMSUNG_FAE.bin";
+	oneplus,alternate-firmware-name = "tp/19801/FW_S6SY761_SAMSUNG_NEW_FAE.bin";
 };
