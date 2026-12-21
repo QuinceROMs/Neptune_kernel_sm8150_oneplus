@@ -16,6 +16,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/platform_device.h>
 #include <linux/proc_fs.h>
 #include <linux/property.h>
@@ -626,7 +627,7 @@ static int hap_probe(struct platform_device *pdev)
 	if (!input)
 		return -ENOMEM;
 	input->name = "qti-haptics";
-	if (!of_machine_is_compatible("oneplus,guacamole"))
+	if (!oneplus_sm8150_machine())
 		input->id.bustype = BUS_HOST;
 	input_set_drvdata(input, hap);
 	input_set_capability(input, EV_FF, FF_CONSTANT);
