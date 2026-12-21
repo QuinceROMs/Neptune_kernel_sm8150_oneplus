@@ -82,20 +82,24 @@ static int camx_ois_read_cmd(struct cam_crm_memory *mem, const struct camx_cmd_b
 
 static int camx_ois_validate_init(struct camss_camx_ois *ois,
 				 struct cam_crm_memory *mem, const struct camx_cmd_buf *cmd,
-				 bool ofilm)
+				 bool ofilm, u8 *model)
 {
 	struct i2c_client *client = to_i2c_client(ois->sd->dev);
 	struct camx_ois_bus_info info;
+	const char *module;
 	u32 power[ARRAY_SIZE(camx_ois_power)];
 	int ret;
 
 	ret = camx_ois_read_cmd(mem, &cmd[0], CAMX_CMD_BUF_GENERIC, sizeof(info), &info);
 	if (ret)
 		return ret;
+	module = lc898124ep3_module_name(ois->sd, ofilm, info.firmware);
+	if (!module)
+		return -EINVAL;
 	if (info.slave_addr != client->addr << 1 || info.frequency != CAMX_OIS_FAST_PLUS ||
-	    info.type != CAMX_OIS_BUS_INFO || info.firmware != 1 || info.calibration ||
+	    info.type != CAMX_OIS_BUS_INFO || info.calibration ||
 	    memchr_inv(info.opcode, 0, sizeof(info.opcode)) ||
-	    strncmp(info.name, lc898124ep3_module_name(ois->sd, ofilm), sizeof(info.name)))
+	    strncmp(info.name, module, sizeof(info.name)))
 		return -EINVAL;
 
 	ret = camx_ois_read_cmd(mem, &cmd[1], CAMX_CMD_BUF_GENERIC, sizeof(power), power);
@@ -103,11 +107,15 @@ static int camx_ois_validate_init(struct camss_camx_ois *ois,
 		return ret;
 	if (!camss_camx_normalize_power(power, sizeof(power)))
 		return -EINVAL;
-	return memcmp(power, camx_ois_power, sizeof(power)) ? -EINVAL : 0;
+	if (memcmp(power, camx_ois_power, sizeof(power)))
+		return -EINVAL;
+
+	*model = info.firmware;
+	return 0;
 }
 
 static int camx_ois_apply(struct camss_camx_ois *ois, struct cam_crm_memory *mem,
-			  const struct camx_cmd_buf *cmd, bool init, bool ofilm)
+			  const struct camx_cmd_buf *cmd, u8 model, bool ofilm)
 {
 	u32 settings[5 + CAMX_OIS_POLL_WORDS];
 	unsigned int words, next = 4;
@@ -126,7 +134,7 @@ static int camx_ois_apply(struct camss_camx_ois *ois, struct cam_crm_memory *mem
 	value = settings[3];
 	if ((settings[1] & U16_MAX) != CAMX_OIS_I2C_WIDTHS)
 		return -EINVAL;
-	if (!init && words == 6 && settings[0] == CAMX_OIS_WRITE(2) &&
+	if (!model && words == 6 && settings[0] == CAMX_OIS_WRITE(2) &&
 	    reg == LC898124EP3_SHIFT_X && settings[4] == LC898124EP3_SHIFT_Y)
 		return lc898124ep3_set_shift(ois->sd, (s32)value, (s32)settings[5]);
 
@@ -147,10 +155,10 @@ static int camx_ois_apply(struct camss_camx_ois *ois, struct cam_crm_memory *mem
 		return -EINVAL;
 	}
 
-	if (init) {
+	if (model) {
 		if (reg != LC898124EP3_INIT || value)
 			return -EINVAL;
-		return lc898124ep3_resume(ois->sd, ofilm);
+		return lc898124ep3_resume(ois->sd, ofilm, model);
 	}
 
 	return lc898124ep3_set_mode(ois->sd, reg, value);
@@ -164,6 +172,7 @@ static int camx_ois_config(struct camss_camx_ois *ois, struct camx_ois_file *ctx
 	struct camx_packet pkt;
 	size_t cmd_offset, offset, cmd_size;
 	bool init, ofilm = false;
+	u8 model;
 	int ret;
 
 	if (size != sizeof(config))
@@ -201,17 +210,17 @@ static int camx_ois_config(struct camss_camx_ois *ois, struct camx_ois_file *ctx
 	if (ret)
 		return ret;
 	if (!init)
-		return camx_ois_apply(ois, mem, cmd, false, false);
+		return camx_ois_apply(ois, mem, cmd, 0, false);
 
 	if (ois->sensor_slot == CAMX_TELEPHOTO_SLOT) {
 		ret = camss_camx_sensor_is_ofilm(ois->camx, ois->sensor_slot, &ofilm);
 		if (ret)
 			return ret;
 	}
-	ret = camx_ois_validate_init(ois, mem, cmd, ofilm);
+	ret = camx_ois_validate_init(ois, mem, cmd, ofilm, &model);
 	if (ret)
 		return ret;
-	ret = camx_ois_apply(ois, mem, &cmd[2], true, ofilm);
+	ret = camx_ois_apply(ois, mem, &cmd[2], model, ofilm);
 	if (!ret)
 		ois->state = CAMX_OIS_CONFIGURED;
 
@@ -437,9 +446,12 @@ static enum camx_sensor_slot camx_ois_sensor_slot(struct v4l2_subdev *sd)
 	struct device_node *node = dev_of_node(sd->dev);
 
 	if (of_device_is_compatible(node, LC898124EP3_COMPATIBLE) ||
-	    of_device_is_compatible(node, LC898124EP3_STANDALONE_COMPATIBLE))
+	    of_device_is_compatible(node, LC898124EP3_STANDALONE_COMPATIBLE) ||
+	    of_device_is_compatible(node, LC898124EP3_HOTDOGB_COMPATIBLE) ||
+	    of_device_is_compatible(node, LC898124EP3_HOTDOG_COMPATIBLE))
 		return CAMX_MAIN_SLOT;
-	if (of_device_is_compatible(node, LC898124EP3_TELEPHOTO_COMPATIBLE))
+	if (of_device_is_compatible(node, LC898124EP3_TELEPHOTO_COMPATIBLE) ||
+	    of_device_is_compatible(node, LC898124EP3_HOTDOG_TELE_COMPATIBLE))
 		return CAMX_TELEPHOTO_SLOT;
 	return CAMX_SENSOR_SLOTS;
 }
