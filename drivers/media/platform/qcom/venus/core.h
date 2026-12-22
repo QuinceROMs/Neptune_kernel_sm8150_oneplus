@@ -398,6 +398,8 @@ struct venus_buffer {
 	struct list_head ref_list;
 	bool in_fw;
 	bool dmabuf_map_synced;
+	u32 input_tag;
+	u32 output_tag;
 };
 
 struct clock_data {

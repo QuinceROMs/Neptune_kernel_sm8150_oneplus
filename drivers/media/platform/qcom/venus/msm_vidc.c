@@ -192,6 +192,47 @@ static void venus_msm_log_qbuf_err(struct venus_inst *inst,
 			     inst->out_width, inst->out_height);
 }
 
+static void venus_msm_store_tags(struct venus_inst *inst, u32 type, u32 index,
+				 const struct v4l2_plane *plane)
+{
+	struct vb2_queue *q = v4l2_m2m_get_vq(inst->m2m_ctx, type);
+	struct vb2_buffer *vb = vb2_get_buffer(q, index);
+	struct venus_buffer *buffer;
+
+	if (!vb || vb->state != VB2_BUF_STATE_DEQUEUED)
+		return;
+
+	buffer = to_venus_buffer(to_vb2_v4l2_buffer(vb));
+	buffer->input_tag = plane->reserved[VIDC_MSM_PLANE_INPUT_TAG];
+	buffer->output_tag = plane->reserved[VIDC_MSM_PLANE_OUTPUT_TAG];
+}
+
+/*
+ * Userspace owns the tags on this ABI and may requeue a buffer with a new one
+ * before the frame decoded from it is returned. The address in the firmware
+ * response identifies the buffer.
+ */
+u32 venus_msm_buf_index(struct venus_inst *inst, u32 type, u32 addr, u32 input_tag)
+{
+	struct v4l2_m2m_queue_ctx *q_ctx = V4L2_TYPE_IS_OUTPUT(type) ?
+					   &inst->m2m_ctx->out_q_ctx :
+					   &inst->m2m_ctx->cap_q_ctx;
+	struct v4l2_m2m_buffer *b;
+
+	guard(spinlock_irqsave)(&q_ctx->rdy_spinlock);
+	list_for_each_entry(b, &q_ctx->rdy_queue, list) {
+		struct venus_buffer *buffer = to_venus_buffer(&b->vb);
+
+		if (buffer->dma_addr != addr)
+			continue;
+
+		buffer->input_tag = input_tag;
+		return b->vb.vb2_buf.index;
+	}
+
+	return U32_MAX;
+}
+
 int venus_msm_qbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 {
 	struct venus_inst *inst = to_inst(file);
@@ -234,6 +275,8 @@ int venus_msm_qbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 		}
 	}
 
+	venus_msm_store_tags(inst, buf->type, buf->index, planes);
+
 	buf->memory = V4L2_MEMORY_DMABUF;
 	buf->m.planes = planes;
 	ret = v4l2_m2m_ioctl_qbuf(file, fh, buf);
@@ -249,6 +292,7 @@ int venus_msm_dqbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 {
 	struct venus_inst *inst = to_inst(file);
 	struct vb2_v4l2_buffer *vbuf;
+	struct venus_buffer *buffer;
 	struct vb2_queue *vq;
 	unsigned int i;
 	int ret;
@@ -277,6 +321,10 @@ int venus_msm_dqbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 		plane->reserved[1] = plane->data_offset;
 		plane->bytesused -= min(plane->bytesused, plane->data_offset);
 	}
+
+	buffer = to_venus_buffer(vbuf);
+	buf->m.planes[0].reserved[VIDC_MSM_PLANE_INPUT_TAG] = buffer->input_tag;
+	buf->m.planes[0].reserved[VIDC_MSM_PLANE_OUTPUT_TAG] = buffer->output_tag;
 
 	return 0;
 }
