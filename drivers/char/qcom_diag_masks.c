@@ -11,7 +11,7 @@
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/pid.h>
 #include <linux/poll.h>
 #include <linux/sched/signal.h>
@@ -623,8 +623,7 @@ bool qcom_diag_available(void)
 
 static int __init diag_init(void)
 {
-	if (!of_machine_is_compatible("oneplus,guacamole") &&
-	    !of_machine_is_compatible("oneplus,guacamoleb"))
+	if (!oneplus_sm8150_machine())
 		return -ENODEV;
 
 	return misc_register(&diag_miscdev);
