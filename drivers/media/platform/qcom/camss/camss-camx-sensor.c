@@ -312,8 +312,9 @@ static bool camx_valid_vendor(const struct camss_camx_sensor *sensor,
 
 	if (probe->vendor_addr != sensor->eeprom_addr << 1)
 		return false;
-	if (!type->verify_vendor)
-		return !probe->vendor_reg && !probe->vendor_id;
+	/* The HAL leaves both clear for a module with a single supplier. */
+	if (!probe->vendor_reg && !probe->vendor_id)
+		return true;
 	if (sensor->slot == CAMX_MAIN_SLOT &&
 	    sensor->eeprom_addr == IMX586_GUACAMOLEB_EEPROM_ADDR &&
 	    probe->vendor_id != GUAC_VENDOR_SEMCO)
@@ -359,7 +360,7 @@ static int camx_probe_sensor(struct camss_camx_sensor *sensor,
 			return ret;
 
 		ret = type->identify(sensor->sd, probe.chip_reg, probe.chip_id);
-		if (!ret && type->verify_vendor)
+		if (!ret && probe.vendor_id)
 			ret = type->verify_vendor(sensor->sd, &probe);
 		type->release(sensor->sd);
 
