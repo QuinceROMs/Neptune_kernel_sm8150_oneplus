@@ -617,7 +617,7 @@ static const struct smb5_battery_limits guacamoleb_limits = {
 	.max_fcc_ua = SMB5_FCC_DEFAULT_MAX_UA,
 };
 
-/* Without a validated fast charge profile, use the lower T0 pack limits. */
+/* The 7T series takes at most 2 A when the Dash MCU is not in charge. */
 static const struct smb5_battery_limits hotdog_limits = {
 	.battery_type = "OP_4085mAh",
 	.cool_ua = 350000,

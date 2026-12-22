@@ -165,6 +165,45 @@ static const struct dash_profile guacamoleb_profile = {
 	},
 };
 
+static const struct dash_profile hotdog_profile = {
+	.records = DASH_FLASH_RECORDS,
+	.warp = true,
+	.firmware = "fastchg/19801/oplus_vooc_fw.bin",
+	.magic = "FwUp\x04",
+	.digest = {
+		0xda, 0x3b, 0x5d, 0xa5, 0x9d, 0xfd, 0x75, 0x3e,
+		0xbe, 0x14, 0x0a, 0xa9, 0x12, 0x4f, 0xda, 0x76,
+		0x00, 0x81, 0xc2, 0x83, 0xf9, 0x4f, 0xc3, 0x49,
+		0xc3, 0x0b, 0xd5, 0x0a, 0xcf, 0xde, 0x5d, 0xaf,
+	},
+};
+
+static const struct dash_profile hotdogb_profile = {
+	.records = DASH_FLASH_RECORDS,
+	.warp = true,
+	.firmware = "fastchg/18865/oplus_vooc_fw.bin",
+	.magic = "FwUp4",
+	.digest = {
+		0x43, 0x14, 0xb9, 0xc4, 0xfd, 0xd9, 0xa7, 0x62,
+		0x5c, 0x71, 0x82, 0x80, 0xef, 0xa6, 0xe0, 0x58,
+		0x29, 0x08, 0xc9, 0x47, 0xd1, 0xf6, 0xe3, 0x14,
+		0x05, 0x39, 0x5a, 0x0d, 0xcb, 0x5d, 0xa9, 0x6c,
+	},
+};
+
+static const struct dash_profile hotdogg_profile = {
+	.records = DASH_FLASH_RECORDS,
+	.warp = true,
+	.firmware = "fastchg/19861/oplus_vooc_fw.bin",
+	.magic = "FwUp\x03",
+	.digest = {
+		0x29, 0x79, 0x65, 0x06, 0x37, 0x28, 0x5a, 0xa2,
+		0x58, 0x99, 0x46, 0xa3, 0x63, 0x0e, 0x1b, 0xd6,
+		0x08, 0x22, 0x94, 0xde, 0xe4, 0xbb, 0xb1, 0x49,
+		0xed, 0x2a, 0xff, 0xb3, 0x4c, 0x3e, 0x10, 0x62,
+	},
+};
+
 static atomic_t dash_state_active = ATOMIC_INIT(0);
 static atomic_t dash_state_starting = ATOMIC_INIT(0);
 static atomic_t dash_cool_down = ATOMIC_INIT(0);
@@ -192,6 +231,10 @@ struct oneplus_dash {
 	struct iio_channel *connector_therm;
 	unsigned long connector_deadline;
 	int connector_start_temp;
+	struct iio_channel *skin_therm;
+	/* Limit the current from the first temperature down to the second. */
+	int skin_limit_mc[2];
+	bool skin_hot;
 	struct notifier_block input_nb;
 	struct delayed_work route_work;
 	unsigned long route_deadline;
@@ -1228,6 +1271,23 @@ static int dash_allow_fast_charge(struct oneplus_dash *dash, struct file *file)
 	return ret;
 }
 
+static enum dash_mcu_reply dash_current_reply(struct oneplus_dash *dash)
+{
+	bool limit = atomic_read(&dash_cool_down) > 0;
+	int temp;
+
+	if (dash->skin_therm) {
+		if (iio_read_channel_processed(dash->skin_therm, &temp) < 0)
+			limit = true;
+		else if (temp >= dash->skin_limit_mc[0])
+			dash->skin_hot = true;
+		else if (temp <= dash->skin_limit_mc[1])
+			dash->skin_hot = false;
+	}
+
+	return limit || dash->skin_hot ? DASH_MCU_CURRENT_LIMIT : DASH_MCU_ALLOW;
+}
+
 static int dash_gauge_grant(struct oneplus_dash *dash)
 {
 	int ret, restore_ret;
@@ -1258,9 +1318,7 @@ static int dash_gauge_grant(struct oneplus_dash *dash)
 	ret = qcom_smb5_check_dash_input(dash->input_supply, dash->misc.parent);
 	if (ret)
 		goto restore;
-	ret = dash_charge_reply(dash, DASH_MCU_GAUGE_READY,
-				atomic_read(&dash_cool_down) > 0 ?
-				DASH_MCU_CURRENT_LIMIT : DASH_MCU_ALLOW);
+	ret = dash_charge_reply(dash, DASH_MCU_GAUGE_READY, dash_current_reply(dash));
 	if (ret)
 		goto restore;
 	qcom_smb5_dash_charge_sampled(dash->input_supply, dash->misc.parent);
@@ -1737,11 +1795,43 @@ static void dash_unregister_wakeup_source(void *data)
 	wakeup_source_unregister(data);
 }
 
+static struct iio_channel *dash_get_therm(struct device *dev, const char *name)
+{
+	struct iio_channel *chan = devm_iio_channel_get(dev, name);
+	enum iio_chan_type type;
+	int ret;
+
+	if (IS_ERR(chan))
+		return chan;
+	ret = iio_get_channel_type(chan, &type);
+	if (ret || type != IIO_TEMP)
+		return ERR_PTR(ret ?: -EINVAL);
+	return chan;
+}
+
+static int dash_get_skin_limit(struct oneplus_dash *dash, struct device *dev)
+{
+	static const char prop[] = "oneplus,skin-limit-millicelsius";
+	u32 limit[2];
+	int ret;
+
+	if (!device_property_present(dev, prop))
+		return 0;
+	ret = device_property_read_u32_array(dev, prop, limit, ARRAY_SIZE(limit));
+	if (ret)
+		return ret;
+	if (limit[0] > INT_MAX || limit[0] <= limit[1])
+		return -EINVAL;
+	dash->skin_limit_mc[0] = limit[0];
+	dash->skin_limit_mc[1] = limit[1];
+	dash->skin_therm = dash_get_therm(dev, "skin-therm");
+	return PTR_ERR_OR_ZERO(dash->skin_therm);
+}
+
 static int dash_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct oneplus_dash *dash;
-	enum iio_chan_type type;
 	int ret;
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_I2C_BLOCK))
@@ -1806,14 +1896,14 @@ static int dash_probe(struct i2c_client *client)
 			return -EINVAL;
 	}
 	if (device_property_present(dev, "io-channels")) {
-		dash->connector_therm = devm_iio_channel_get(dev, "usb-connector");
+		dash->connector_therm = dash_get_therm(dev, "usb-connector");
 		if (IS_ERR(dash->connector_therm))
 			return dev_err_probe(dev, PTR_ERR(dash->connector_therm),
 					     "USB thermistor\n");
-		ret = iio_get_channel_type(dash->connector_therm, &type);
-		if (ret || type != IIO_TEMP)
-			return ret ?: -EINVAL;
 	}
+	ret = dash_get_skin_limit(dash, dev);
+	if (ret)
+		return dev_err_probe(dev, ret, "skin temperature limit\n");
 
 	dash->switches = devm_gpiod_get_array(dev, "usb-switch", GPIOD_OUT_LOW);
 	if (IS_ERR(dash->switches))
@@ -1932,6 +2022,9 @@ static void dash_shutdown(struct i2c_client *client)
 static const struct of_device_id dash_match[] = {
 	{ .compatible = "oneplus,guacamole-dash", .data = &guacamole_profile },
 	{ .compatible = "oneplus,guacamoleb-dash", .data = &guacamoleb_profile },
+	{ .compatible = "oneplus,hotdog-dash", .data = &hotdog_profile },
+	{ .compatible = "oneplus,hotdogb-dash", .data = &hotdogb_profile },
+	{ .compatible = "oneplus,hotdogg-dash", .data = &hotdogg_profile },
 	{ .compatible = "" },
 };
 MODULE_DEVICE_TABLE(of, dash_match);
