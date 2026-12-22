@@ -8,6 +8,13 @@
 	oplus,dtsi_no = <18865>;
 };
 
+&dash_mcu {
+	io-channels = <&usb_connector_therm>,
+		      <&pm8150_adc ADC5_AMUX_THM1_100K_PU>;
+	io-channel-names = "usb-connector", "skin-therm";
+	oneplus,skin-limit-millicelsius = <37000 34000>;
+};
+
 &guacamole_charger {
 	oneplus,charge-temperature-table =
 		<    0  350000  350000 3970000 1500000>,

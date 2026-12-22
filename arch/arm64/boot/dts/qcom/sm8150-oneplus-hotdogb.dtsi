@@ -13,6 +13,7 @@
 };
 
 &dash_mcu {
+	compatible = "oneplus,hotdogb-dash";
 	reset-gpios = <&tlmm 134 GPIO_ACTIVE_HIGH>;
 };
 
