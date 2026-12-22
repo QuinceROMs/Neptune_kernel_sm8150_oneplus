@@ -610,8 +610,19 @@ static void ipa_deconfig(struct ipa *ipa)
 
 #define IPA_FW_LOAD_MAX_RETRIES		90
 
-static int ipa_firmware_load(struct device *dev, bool allow_retry)
+static int ipa_request_firmware(struct ipa *ipa, const struct firmware **fw,
+				const char *path)
 {
+	/* WDI2 always loads in a worker, so it can wait for ueventd. */
+	if (ipa->wdi2)
+		return firmware_request_nowarn(fw, path, ipa->dev);
+
+	return request_firmware_direct(fw, path, ipa->dev);
+}
+
+static int ipa_firmware_load(struct ipa *ipa, bool allow_retry)
+{
+	struct device *dev = ipa->dev;
 	char *fallback __free(kfree) = NULL;
 	const struct firmware *fw;
 	struct resource res;
@@ -636,7 +647,7 @@ static int ipa_firmware_load(struct device *dev, bool allow_retry)
 		path = IPA_FW_PATH_DEFAULT;
 	}
 
-	ret = request_firmware_direct(&fw, path, dev);
+	ret = ipa_request_firmware(ipa, &fw, path);
 	if (ret) {
 		size_t len = strlen(path);
 		const char *alt_ext = NULL;
@@ -650,13 +661,14 @@ static int ipa_firmware_load(struct device *dev, bool allow_retry)
 			fallback = kasprintf(GFP_KERNEL, "%.*s%s",
 					     (int)(len - 4), path, alt_ext);
 			if (fallback) {
-				ret = request_firmware_direct(&fw, fallback, dev);
+				ret = ipa_request_firmware(ipa, &fw, fallback);
 				if (!ret)
 					path = fallback;
 			}
 		}
-		if (ret && strcmp(path, IPA_FW_PATH_DEFAULT)) {
-			ret = request_firmware_direct(&fw, IPA_FW_PATH_DEFAULT, dev);
+		if (ret && strcmp(path, IPA_FW_PATH_DEFAULT) &&
+		    (!fallback || strcmp(fallback, IPA_FW_PATH_DEFAULT))) {
+			ret = ipa_request_firmware(ipa, &fw, IPA_FW_PATH_DEFAULT);
 			if (!ret)
 				path = IPA_FW_PATH_DEFAULT;
 		}
@@ -712,7 +724,7 @@ static void ipa_fw_load_work(struct work_struct *work)
 		return;
 
 	pm_runtime_get_noresume(dev);
-	ret = ipa_firmware_load(dev, allow_retry);
+	ret = ipa_firmware_load(ipa, allow_retry);
 	if (ret == -EAGAIN && allow_retry) {
 		ipa->fw_load_retries++;
 		schedule_delayed_work(&ipa->fw_load_work, HZ);
@@ -1018,7 +1030,7 @@ static int ipa_probe(struct platform_device *pdev)
 			goto done;
 		}
 
-		ret = ipa_firmware_load(dev, true);
+		ret = ipa_firmware_load(ipa, true);
 		if (ret == -EAGAIN) {
 			dev_info(dev,
 				 "deferring IPA firmware load until filesystem is ready\n");
