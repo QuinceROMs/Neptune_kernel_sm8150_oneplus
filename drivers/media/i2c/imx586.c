@@ -566,23 +566,22 @@ bool imx586_camx_mode_ready(struct v4l2_subdev *sd)
 }
 
 struct imx586_correction {
-	u16 offset;
+	u16 offset[2]; /* Pro and standalone module */
 	u16 bank_size;
 	u16 base[2];
 };
 
 /* Offsets use the module NVMEM layout, which skips the telephoto data. */
 static const struct imx586_correction imx586_corrections[] = {
-	{ .offset = 0x0afa, .bank_size = 192, .base = { 0x7510, 0x7600 } }, /* LRC */
-	{ .offset = 0x2068, .bank_size = 2304, .base = { 0x7f00 } }, /* QSC */
+	{ .offset = { 0x0afa, 0x0afa }, .bank_size = 192, .base = { 0x7510, 0x7600 } }, /* LRC */
+	{ .offset = { 0x2068, 0x15e6 }, .bank_size = 2304, .base = { 0x7f00 } }, /* QSC */
 };
 
 static int imx586_write_correction(struct imx586 *sensor, const u8 *digest)
 {
 	unsigned int i;
 
-	if (sensor->standalone || sensor->camx_state != CAMX_SENSOR_CONFIGURED ||
-	    !sensor->otp)
+	if (sensor->camx_state != CAMX_SENSOR_CONFIGURED || !sensor->otp)
 		return -EOPNOTSUPP;
 
 	for (i = 0; i < ARRAY_SIZE(imx586_corrections); i++) {
@@ -599,7 +598,8 @@ static int imx586_write_correction(struct imx586 *sensor, const u8 *digest)
 		if (!data || !values)
 			return -ENOMEM;
 
-		ret = imx586_camx_read_otp(&sensor->sd, table->offset, values, count);
+		ret = imx586_camx_read_otp(&sensor->sd, table->offset[sensor->standalone],
+					   values, count);
 		if (ret)
 			return ret;
 
