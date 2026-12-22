@@ -1579,8 +1579,11 @@ static int venus_session_set_property(struct venus_inst *inst, u32 ptype,
 	ret = pkt_session_set_property(pkt, inst, ptype, pdata);
 	if (ret == -ENOTSUPP)
 		return 0;
-	if (ret)
+	if (ret) {
+		dev_warn_ratelimited(inst->core->dev, "invalid session property %#x: %d\n",
+				     ptype, ret);
 		return ret;
+	}
 
 	return venus_iface_cmdq_write(hdev, pkt, false);
 }

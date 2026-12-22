@@ -65,6 +65,12 @@ int venus_msm_reqbufs(struct file *file, void *fh, struct v4l2_requestbuffers *r
 		req->memory = V4L2_MEMORY_DMABUF;
 	ret = v4l2_m2m_ioctl_reqbufs(file, fh, req);
 	req->memory = memory;
+	if (ret && inst->core->msm_vidc)
+		dev_warn_ratelimited(inst->core->dev,
+				     "msm_vidc reqbufs failed: ret=%d sess=%u type=%u count=%u state=%u codec=%x err=%x in=%ux%u out=%ux%u\n",
+				     ret, inst->session_type, req->type, req->count, inst->state,
+				     inst->hfi_codec, inst->error, inst->out_width,
+				     inst->out_height, inst->width, inst->height);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(venus_msm_reqbufs);
