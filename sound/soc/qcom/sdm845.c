@@ -1391,6 +1391,8 @@ static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
 			break;
 		case MSM_FRONTEND_DAI_MULTIMEDIA8:
 			rtd->id = 17;
+			/* libadm discovers both NOIRQ streams by their /proc/asound/pcm IDs. */
+			link->stream_name = "MM_NOIRQ";
 			break;
 		case MSM_FRONTEND_DAI_MULTIMEDIA9:
 			rtd->id = 27;
@@ -1403,6 +1405,7 @@ static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
 			break;
 		case MSM_FRONTEND_DAI_MULTIMEDIA16:
 			rtd->id = 33;
+			link->stream_name = "MM_NOIRQ_2";
 			break;
 		case MSM_FRONTEND_DAI_MULTIMEDIA17:
 			rtd->id = 41;
