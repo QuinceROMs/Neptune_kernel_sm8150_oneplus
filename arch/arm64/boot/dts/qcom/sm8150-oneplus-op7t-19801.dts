@@ -12,6 +12,14 @@
 
 #include "sm8150-oneplus-7t-pro-battery.dtsi"
 
+&dash_mcu {
+	compatible = "oneplus,hotdog-dash";
+	io-channels = <&usb_connector_therm>,
+		      <&pm8150_adc ADC5_AMUX_THM1_100K_PU>;
+	io-channel-names = "usb-connector", "skin-therm";
+	oneplus,skin-limit-millicelsius = <38000 36000>;
+};
+
 &touchscreen {
 	firmware-name = "tp/19801/FW_S6SY761_SAMSUNG_FAE.bin";
 	oneplus,alternate-firmware-name = "tp/19801/FW_S6SY761_SAMSUNG_NEW_FAE.bin";

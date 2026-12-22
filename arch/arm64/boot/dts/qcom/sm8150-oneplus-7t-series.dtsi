@@ -13,11 +13,6 @@
 	compatible = "goodix,gf9558";
 };
 
-/* The T series uses a different fast charge controller profile. */
-&dash_mcu {
-	status = "disabled";
-};
-
 &imx586_ois {
 	compatible = "oneplus,hotdog-lc898124ep3";
 };

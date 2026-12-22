@@ -29,6 +29,10 @@
 	pins = "gpio61", "gpio134", "gpio27";
 };
 
+&dash_mcu {
+	compatible = "oneplus,hotdogg-dash";
+};
+
 &goodix_fp {
 	compatible = "goodix,gf9608";
 };
