@@ -412,7 +412,7 @@ static bool sugov_iowait_reset(struct sugov_cpu *sg_cpu, u64 time,
  * Each time a task wakes up after an IO operation, the CPU utilization can be
  * boosted to a certain utilization which doubles at each "frequent and
  * successive" wakeup from IO, ranging from IOWAIT_BOOST_MIN to the utilization
- * of the maximum OPP.
+ * of the maximum OPP that the policy limits currently allow.
  *
  * To keep doubling, an IO boost has to be requested at least once per tick,
  * otherwise we restart from the utilization of the minimum OPP.
@@ -420,8 +420,9 @@ static bool sugov_iowait_reset(struct sugov_cpu *sg_cpu, u64 time,
 static void sugov_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,
 			       unsigned int flags)
 {
+	struct cpufreq_policy *policy = sg_cpu->sg_policy->policy;
 	bool set_iowait_boost = flags & SCHED_CPUFREQ_IOWAIT;
-	unsigned int max_boost;
+	unsigned int max_boost, limit;
 
 	if (sugov_is_screen_off()) {
 		sg_cpu->iowait_boost = 0;
@@ -447,8 +448,10 @@ static void sugov_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,
 	if (sg_cpu->iowait_boost) {
 		max_boost = oneplus_sm8150_machine() ?
 			    (SCHED_CAPACITY_SCALE / 2) : SCHED_CAPACITY_SCALE;
-		sg_cpu->iowait_boost =
-			min_t(unsigned int, sg_cpu->iowait_boost << 1, max_boost);
+		limit = READ_ONCE(policy->max) * SCHED_CAPACITY_SCALE /
+			policy->cpuinfo.max_freq;
+		max_boost = clamp(limit, IOWAIT_BOOST_MIN, max_boost);
+		sg_cpu->iowait_boost = min(sg_cpu->iowait_boost << 1, max_boost);
 		return;
 	}
 
