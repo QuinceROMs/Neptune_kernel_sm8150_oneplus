@@ -835,6 +835,21 @@ static int qseecom_parse_elf_header(const void *buf, size_t size,
 	return -ENOEXEC;
 }
 
+/*
+ * Client buffers and app images would compete for the reserved pool, which
+ * hands out naturally aligned power-of-two blocks. Keep the images out of it.
+ */
+static void *qseecom_alloc_image(size_t size, dma_addr_t *dma)
+{
+	return dma_alloc_noncoherent(qseecom_dev, PAGE_ALIGN(size), dma,
+				     DMA_TO_DEVICE, GFP_KERNEL);
+}
+
+static void qseecom_free_image(size_t size, void *data, dma_addr_t dma)
+{
+	dma_free_noncoherent(qseecom_dev, PAGE_ALIGN(size), data, dma, DMA_TO_DEVICE);
+}
+
 static int qseecom_load_firmware_from_fd(const struct qseecom_load_img *req,
 					 u32 *app_id, u32 *loaded_arch)
 {
@@ -851,7 +866,7 @@ static int qseecom_load_firmware_from_fd(const struct qseecom_load_img *req,
 	if (!size || size > QSEECOM_MAX_FW_SIZE || mdt_len > size)
 		return -EINVAL;
 
-	data = dma_alloc_coherent(qseecom_dev, size, &dma, GFP_KERNEL);
+	data = qseecom_alloc_image(size, &dma);
 	if (!data)
 		return -ENOMEM;
 
@@ -869,6 +884,7 @@ static int qseecom_load_firmware_from_fd(const struct qseecom_load_img *req,
 	if (loaded_arch)
 		*loaded_arch = elf_arch;
 
+	dma_sync_single_for_device(qseecom_dev, dma, size, DMA_TO_DEVICE);
 	ret = qcom_scm_qseecom_legacy_load(dma, mdt_len, size, app_id,
 					   qseecom_whitelist,
 					   &qseecom_listener_ops, &pending);
@@ -878,7 +894,7 @@ static int qseecom_load_firmware_from_fd(const struct qseecom_load_img *req,
 	}
 
 free_image:
-	dma_free_coherent(qseecom_dev, size, data, dma);
+	qseecom_free_image(size, data, dma);
 	return ret;
 }
 
@@ -948,7 +964,7 @@ static int qseecom_load_firmware(const char *name, const struct qseecom_load_img
 		ret = -EINVAL;
 		goto release_parts;
 	}
-	data = dma_alloc_coherent(qseecom_dev, size, &dma, GFP_KERNEL);
+	data = qseecom_alloc_image(size, &dma);
 	if (!data) {
 		ret = -ENOMEM;
 		goto release_parts;
@@ -963,6 +979,7 @@ static int qseecom_load_firmware(const char *name, const struct qseecom_load_img
 		if (ret)
 			goto free_image;
 	}
+	dma_sync_single_for_device(qseecom_dev, dma, size, DMA_TO_DEVICE);
 	ret = qcom_scm_qseecom_legacy_load(dma, split ? parts[0]->size : 0, size,
 					   app_id, qseecom_whitelist, &qseecom_listener_ops,
 					   &pending);
@@ -973,7 +990,7 @@ static int qseecom_load_firmware(const char *name, const struct qseecom_load_img
 	}
 
 free_image:
-	dma_free_coherent(qseecom_dev, size, data, dma);
+	qseecom_free_image(size, data, dma);
 release_parts:
 	for (i = 0; i < count; i++)
 		release_firmware(parts[i]);
