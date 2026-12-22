@@ -31,7 +31,7 @@
 	usb_aux_therm_pins: usb-aux-therm-state {
 		pins = "gpio12";
 		function = "normal";
-		bias-pull-up;
+		qcom,pull-up-strength = <PMIC_GPIO_PULL_UP_30>;
 		bias-high-impedance;
 	};
 };
