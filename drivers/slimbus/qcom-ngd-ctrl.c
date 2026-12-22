@@ -91,6 +91,9 @@
 
 #define NGD_STREAM_CLIENT_ADDR		GENMASK(4, 0)
 #define NGD_STREAM_DATA_FORMAT		GENMASK(7, 5)
+/* The DSP numbers the transport protocols differently than the bus does. */
+#define NGD_STREAM_PROTO_ISO		0
+#define NGD_STREAM_PROTO_PUSH		2
 #define NGD_STREAM_CONTROL		GENMASK(7, 6)
 #define NGD_STREAM_CONTROL_REMOVE	2
 
@@ -1120,9 +1123,9 @@ static int qcom_slim_ngd_enable_stream(struct slim_stream_runtime *rt)
 		      FIELD_PREP(NGD_STREAM_DATA_FORMAT, port->ch.data_fmt);
 	wbuf[num++] = (rt->bps >> 2) | (port->ch.aux_fmt << 6) |
 		      (coef ? BIT(5) : 0);
-	wbuf[num++] = (exp << 4) | rt->prot;
-	wbuf[num++] = port->ch.prrate |
-		      (rt->prot == SLIM_PROTO_ISO ? SLIM_CHANNEL_CONTENT_FL : 0);
+	wbuf[num++] = (exp << 4) | (rt->prot == SLIM_PROTO_ISO ?
+				    NGD_STREAM_PROTO_ISO : NGD_STREAM_PROTO_PUSH);
+	wbuf[num++] = port->ch.prrate | SLIM_CHANNEL_CONTENT_FL;
 	tid_offset = num++;
 
 	for (i = 0; i < rt->num_ports; i++)
