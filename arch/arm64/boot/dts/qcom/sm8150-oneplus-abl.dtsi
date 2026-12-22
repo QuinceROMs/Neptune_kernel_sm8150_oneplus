@@ -20,8 +20,7 @@
 
 		qcom,cam-req-mgr {
 			status = "okay";
-			oneplus,partial-goods = <&camss &cci0 &cam_fd &cam_jpeg
-						 &cam_icp &cam_lrme &camcc>;
+			oneplus,partial-goods = <&spectra &camcc>;
 		};
 
 		qcom,mdss_mdp {

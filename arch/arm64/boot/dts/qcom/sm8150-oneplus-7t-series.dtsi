@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "sm8150-oneplus-7-series.dtsi"
+#include "sm8150-oneplus-guacamole-camera.dtsi"
 
 / {
 	qcom,msm-id = <361 0x20000>, <361 0x10000>,
@@ -11,12 +12,4 @@
 
 &goodix_fp {
 	compatible = "goodix,gf9558";
-};
-
-&imx586_ois {
-	compatible = "oneplus,hotdog-lc898124ep3";
-};
-
-&s5k3m5_ois {
-	compatible = "oneplus,hotdog-lc898124ep3-telephoto";
 };

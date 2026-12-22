@@ -6,6 +6,8 @@
 /dts-v1/;
 
 #include "sm8150-oneplus-7-series.dtsi"
+#include "sm8150-oneplus-guacamole-camera.dtsi"
+#include "sm8150-oneplus-laser.dtsi"
 
 / {
 	model = "OnePlus 7 Pro";

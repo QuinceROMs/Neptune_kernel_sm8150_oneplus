@@ -1,18 +1,8 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-2.0-only
 
-/ {
-	guacamoleb_ois_vaf: regulator-camera-ois-vaf {
-		compatible = "regulator-fixed";
-		regulator-name = "camera-ois-vaf";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		vin-supply = <&vreg_bob>;
-		gpio = <&tlmm 87 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-		pinctrl-0 = <&guacamoleb_ois_en>;
-		pinctrl-names = "default";
-	};
-};
+/* Main, depth and fixed front camera of the OnePlus 7. */
+
+#include "sm8150-oneplus-camera.dtsi"
 
 /* The fixed front camera has no lift or end-of-travel sensors. */
 &{/vendor/motor_pl} {
@@ -27,150 +17,477 @@
 	status = "disabled";
 };
 
-&camss {
-	ports {
-		/delete-node/ port@3;
+&cam_cci0 {
+	cam_sensor0: qcom,cam-sensor@0 {
+		cell-index = <0>;
+		compatible = "qcom,cam-sensor";
+		reg = <0>;
+		cci-device = <0>;
+		cci-master = <1>;
+		csiphy-sd-index = <1>;
+		sensor-position-roll = <90>;
+		sensor-position-pitch = <0>;
+		sensor-position-yaw = <180>;
+		actuator-src = <&cam_actuator7>;
+		ois-src = <&cam_ois2>;
+		eeprom-src = <&cam_eeprom7>;
+		led-flash-src = <&cam_flash0>;
+
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vana-supply = <&vreg_bob>;
+		cam_vdig-supply = <&vreg_s8c_1p3>;
+		cam_clk-supply = <&cam_titan_top>;
+		regulator-names = "cam_vio", "cam_vana", "cam_vdig", "cam_clk";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 3300000 1352000 0>;
+		rgltr-max-voltage = <0 3300000 1352000 0>;
+		rgltr-load-current = <0 80000 1100000 0>;
+
+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		clock-names = "cam_clk";
+		clock-cntl-level = "turbo";
+		clock-rates = <19200000>;
+		use-shared-clk;
+
+		gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>,
+			<&tlmm 11 GPIO_ACTIVE_HIGH>,
+			<&tlmm 29 GPIO_ACTIVE_HIGH>,
+			<&tlmm 25 GPIO_ACTIVE_HIGH>,
+			<&tlmm 24 GPIO_ACTIVE_HIGH>;
+		gpio-reset = <0>;
+		gpio-vana = <1>;
+		gpio-vdig = <4>;
+		gpio-custom1 = <2>;
+		gpio-custom2 = <3>;
+		gpio-req-tbl-num = <0 1 2 3 4>;
+		gpio-req-tbl-flags = <0 0 0 0 0>;
+		gpio-req-tbl-label = "CAM_RESET0", "CAM_VANA_0", "CAM_VANA2_0",
+				     "CAM_PVDD", "CAM_VDIG";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear0_reset_active>,
+			    <&cam_rear0_vana_active>,
+			    <&cam_rear0_vana2_active>,
+			    <&cam_rear0_pvdd_active>,
+			    <&cam_rear0_vdig_active>;
+		pinctrl-1 = <&cam_rear0_reset_suspend>,
+			    <&cam_rear0_vana_suspend>,
+			    <&cam_rear0_vana2_suspend>,
+			    <&cam_rear0_pvdd_suspend>,
+			    <&cam_rear0_vdig_suspend>;
 	};
-};
 
-&csiphy0_ep {
-	data-lanes = <0 1>;
-	remote-endpoint = <&gc5035_ep>;
-};
+	cam_sensor1: qcom,cam-sensor@1 {
+		cell-index = <1>;
+		compatible = "qcom,cam-sensor";
+		reg = <1>;
+		cci-device = <0>;
+		cci-master = <0>;
+		csiphy-sd-index = <0>;
+		sensor-position-roll = <90>;
+		sensor-position-pitch = <0>;
+		sensor-position-yaw = <180>;
+		eeprom-src = <&cam_eeprom8>;
+		led-flash-src = <&cam_flash1>;
 
-&cci0_i2c0 {
-	qcom,fast-plus-addresses = <0x37 0x50>;
-	/delete-node/ camera@10;
-	/delete-node/ camera-lens@74;
-	/delete-node/ ois@3a;
-
-	camera@37 {
-		compatible = "galaxycore,gc5035";
-		reg = <0x37>;
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vana-supply = <&vreg_bob>;
+		cam_vdig-supply = <&vreg_s4a_1p8>;
+		cam_clk-supply = <&cam_titan_top>;
+		regulator-names = "cam_vio", "cam_vana", "cam_vdig", "cam_clk";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 3300000 1800000 0>;
+		rgltr-max-voltage = <0 3300000 1800000 0>;
+		rgltr-load-current = <0 80000 1050000 0>;
 
 		clocks = <&camcc CAM_CC_MCLK0_CLK>;
-		assigned-clocks = <&camcc CAM_CC_MCLK0_CLK>;
-		assigned-clock-rates = <24000000>;
-		power-domains = <&camcc TITAN_TOP_GDSC>;
+		clock-names = "cam_clk";
+		clock-cntl-level = "turbo";
+		clock-rates = <19200000>;
+		use-shared-clk;
 
-		vana-supply = <&vreg_bob>;
-		vdig-supply = <&vreg_s4a_1p8>;
-		vif-supply = <&vreg_l1c_1p8>;
-		reset-gpios = <&tlmm 28 GPIO_ACTIVE_LOW>;
-		vana-enable-gpios = <&tlmm 148 GPIO_ACTIVE_HIGH>;
-		vdig-enable-gpios = <&pm8150l_gpios 2 GPIO_ACTIVE_HIGH>;
-		pinctrl-0 = <&s5k3m5_mclk>, <&s5k3m5_reset>,
-			    <&s5k3m5_vana_en>, <&imx481_vana>;
-		pinctrl-names = "default";
+		gpios = <&tlmm 28 GPIO_ACTIVE_HIGH>,
+			<&tlmm 148 GPIO_ACTIVE_HIGH>,
+			<&pm8150l_gpios 2 GPIO_ACTIVE_HIGH>;
+		gpio-reset = <0>;
+		gpio-vana = <1>;
+		gpio-vdig = <2>;
+		gpio-req-tbl-num = <0 1 2>;
+		gpio-req-tbl-flags = <0 0 0>;
+		gpio-req-tbl-label = "CAM_RESET1", "CAM_VANA_1", "CAM_VDIG_1";
 
-		orientation = <1>;
-		rotation = <90>;
-		nvmem = <&gc5035_eeprom>;
-		nvmem-names = "module";
-
-		port {
-			gc5035_ep: endpoint {
-				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
-				clock-lanes = <0>;
-				data-lanes = <1 2>;
-				link-frequencies = /bits/ 64 <526000000>;
-				remote-endpoint = <&csiphy0_ep>;
-			};
-		};
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear1_reset_active>,
+			    <&cam_rear1_vana_active>,
+			    <&cam_rear1_vdig_active>;
+		pinctrl-1 = <&cam_rear1_reset_suspend>,
+			    <&cam_rear1_vana_suspend>,
+			    <&cam_rear1_vdig_suspend>;
 	};
 
-	gc5035_eeprom: eeprom@50 {
-		compatible = "st,24c64", "atmel,24c64";
-		reg = <0x50>;
-		read-only;
-		vcc-supply = <&vreg_l1c_1p8>;
+	cam_sensor2: qcom,cam-sensor@2 {
+		cell-index = <2>;
+		compatible = "qcom,cam-sensor";
+		reg = <2>;
+		cci-device = <1>;
+		cci-master = <0>;
+		csiphy-sd-index = <2>;
+		sensor-position-roll = <90>;
+		sensor-position-pitch = <0>;
+		sensor-position-yaw = <0>;
+		eeprom-src = <&cam_eeprom9>;
+
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vana-supply = <&vreg_bob>;
+		cam_vdig-supply = <&vreg_s8c_1p3>;
+		cam_clk-supply = <&cam_titan_top>;
+		regulator-names = "cam_vio", "cam_vana", "cam_vdig", "cam_clk";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 3300000 1352000 0>;
+		rgltr-max-voltage = <0 3300000 1352000 0>;
+		rgltr-load-current = <0 80000 1050000 0>;
+
+		clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		clock-names = "cam_clk";
+		clock-cntl-level = "turbo";
+		clock-rates = <19200000>;
+
+		gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>,
+			<&pm8150l_gpios 12 GPIO_ACTIVE_HIGH>,
+			<&pm8150l_gpios 1 GPIO_ACTIVE_HIGH>;
+		gpio-reset = <0>;
+		gpio-vana = <1>;
+		gpio-vdig = <2>;
+		gpio-req-tbl-num = <0 1 2>;
+		gpio-req-tbl-flags = <0 0 0>;
+		gpio-req-tbl-label = "CAM_RESET2", "CAM_VANA_2", "CAM_VDIG_2";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_mclk2_active>,
+			    <&cam_front_reset_active>,
+			    <&cam_front_vana_active>,
+			    <&cam_front_vdig_active>;
+		pinctrl-1 = <&cam_mclk2_suspend>,
+			    <&cam_front_reset_suspend>,
+			    <&cam_front_vana_suspend>,
+			    <&cam_front_vdig_suspend>;
 	};
-};
 
-&cci0_i2c1 {
-	qcom,fast-plus-addresses = <0x3e 0x54 0x72>;
-	/delete-node/ camera-lens@2d;
+	cam_eeprom7: qcom,eeprom@7 {
+		cell-index = <7>;
+		compatible = "qcom,eeprom";
+		reg = <7>;
+		cci-device = <0>;
+		cci-master = <1>;
 
-	guacamoleb_main_vcm: camera-lens@72 {
-		compatible = "oneplus,guacamoleb-imx586-vcm";
-		reg = <0x72>;
-		vddio-supply = <&vreg_l1c_1p8>;
-		vaf-supply = <&vreg_bob>;
-		enable-gpios = <&tlmm 35 GPIO_ACTIVE_HIGH>;
-		pinctrl-0 = <&imx586_vaf>;
-		pinctrl-names = "default";
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vana-supply = <&vreg_bob>;
+		cam_vdig-supply = <&vreg_s8c_1p3>;
+		cam_clk-supply = <&cam_titan_top>;
+		regulator-names = "cam_vio", "cam_vana", "cam_vdig", "cam_clk";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 3300000 1352000 0>;
+		rgltr-max-voltage = <0 3300000 1352000 0>;
+		rgltr-load-current = <0 80000 1100000 0>;
+
+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		clock-names = "cam_clk";
+		clock-cntl-level = "turbo";
+		clock-rates = <19200000>;
+		use-shared-clk;
+
+		gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>,
+			<&tlmm 11 GPIO_ACTIVE_HIGH>,
+			<&tlmm 24 GPIO_ACTIVE_HIGH>;
+		gpio-reset = <0>;
+		gpio-vana = <1>;
+		gpio-vdig = <2>;
+		gpio-req-tbl-num = <0 1 2>;
+		gpio-req-tbl-flags = <0 0 0>;
+		gpio-req-tbl-label = "CAM_RESET0", "CAM_VANA_0", "CAM_VDIG_0";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear0_reset_active>,
+			    <&cam_rear0_vana_active>,
+			    <&cam_rear0_vdig_active>;
+		pinctrl-1 = <&cam_rear0_reset_suspend>,
+			    <&cam_rear0_vana_suspend>,
+			    <&cam_rear0_vdig_suspend>;
 	};
-};
 
-&cci1_i2c0 {
-	qcom,fast-plus-addresses = <0x51 0x54>;
-	/delete-node/ eeprom@54;
-	/delete-node/ proximity@29;
+	cam_eeprom8: qcom,eeprom@8 {
+		cell-index = <8>;
+		compatible = "qcom,eeprom";
+		reg = <8>;
+		cci-device = <0>;
+		cci-master = <0>;
 
-	camera@10 {
-		reg = <0x10>, <0x51>, <0x54>;
-		reg-names = "sensor", "imx471-eeprom", "imx520-eeprom";
-		vdig-supply = <&vreg_s8c_1p3>;
-		vdig-enable-gpios = <&pm8150l_gpios 1 GPIO_ACTIVE_HIGH>;
-		pinctrl-0 = <&imx471_mclk>, <&imx471_reset>, <&imx471_vana>,
-			    <&guacamoleb_front_vdig>;
-		/delete-property/ nvmem;
-		/delete-property/ nvmem-names;
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vana-supply = <&vreg_bob>;
+		cam_vdig-supply = <&vreg_s4a_1p8>;
+		cam_clk-supply = <&cam_titan_top>;
+		regulator-names = "cam_vio", "cam_vana", "cam_vdig", "cam_clk";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 3300000 1800000 0>;
+		rgltr-max-voltage = <0 3300000 1800000 0>;
+		rgltr-load-current = <0 80000 1050000 0>;
+
+		clocks = <&camcc CAM_CC_MCLK0_CLK>;
+		clock-names = "cam_clk";
+		clock-cntl-level = "turbo";
+		clock-rates = <19200000>;
+		use-shared-clk;
+
+		gpios = <&tlmm 28 GPIO_ACTIVE_HIGH>,
+			<&tlmm 148 GPIO_ACTIVE_HIGH>,
+			<&pm8150l_gpios 2 GPIO_ACTIVE_HIGH>,
+			<&tlmm 87 GPIO_ACTIVE_HIGH>;
+		gpio-reset = <0>;
+		gpio-vana = <1>;
+		gpio-vdig = <2>;
+		gpio-custom1 = <3>;
+		gpio-req-tbl-num = <0 1 2 3>;
+		gpio-req-tbl-flags = <0 0 0 0>;
+		gpio-req-tbl-label = "CAM_RESET1", "CAM_VANA_1", "CAM_VDIG_1",
+				     "OIS_REAR_0";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear1_reset_active>,
+			    <&cam_rear1_vana_active>,
+			    <&cam_rear1_vdig_active>,
+			    <&cam_rear0_ois_active>;
+		pinctrl-1 = <&cam_rear1_reset_suspend>,
+			    <&cam_rear1_vana_suspend>,
+			    <&cam_rear1_vdig_suspend>,
+			    <&cam_rear0_ois_suspend>;
 	};
-};
 
-&imx471_ep {
-	link-frequencies = /bits/ 64 <250000000 400000000 676800000 748800000>;
-};
+	cam_eeprom9: qcom,eeprom@9 {
+		cell-index = <9>;
+		compatible = "qcom,eeprom";
+		reg = <9>;
+		cci-device = <1>;
+		cci-master = <0>;
 
-/delete-node/ &cci1_i2c1;
-/delete-node/ &cci1_i2c1_default;
-/delete-node/ &cci1_i2c1_sleep;
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vana-supply = <&vreg_bob>;
+		cam_vdig-supply = <&vreg_s8c_1p3>;
+		cam_clk-supply = <&cam_titan_top>;
+		regulator-names = "cam_vio", "cam_vana", "cam_vdig", "cam_clk";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 3300000 1352000 0>;
+		rgltr-max-voltage = <0 3300000 1352000 0>;
+		rgltr-load-current = <0 80000 1050000 0>;
 
-&imx586 {
-	compatible = "oneplus,guacamoleb-imx586";
-	reg = <0x1a>, <0x54>;
+		clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		clock-names = "cam_clk";
+		clock-cntl-level = "turbo";
+		clock-rates = <19200000>;
 
-	vdig-supply = <&vreg_s8c_1p3>;
-	vdig-enable-gpios = <&tlmm 24 GPIO_ACTIVE_HIGH>;
-	power-enable-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
-	pinctrl-0 = <&imx586_mclk>, <&imx586_control>;
-	focus-actuator = <&guacamoleb_main_vcm>;
-};
+		gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>,
+			<&pm8150l_gpios 12 GPIO_ACTIVE_HIGH>,
+			<&pm8150l_gpios 1 GPIO_ACTIVE_HIGH>;
+		gpio-reset = <0>;
+		gpio-vana = <1>;
+		gpio-vdig = <2>;
+		gpio-req-tbl-num = <0 1 2>;
+		gpio-req-tbl-flags = <0 0 0>;
+		gpio-req-tbl-label = "CAM_RESET2", "CAM_VANA_2", "CAM_VDIG_2";
 
-&imx586_control {
-	pins = "gpio11", "gpio24", "gpio25", "gpio29", "gpio30";
-};
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_mclk2_active>,
+			    <&cam_front_reset_active>,
+			    <&cam_front_vana_active>,
+			    <&cam_front_vdig_active>;
+		pinctrl-1 = <&cam_mclk2_suspend>,
+			    <&cam_front_reset_suspend>,
+			    <&cam_front_vana_suspend>,
+			    <&cam_front_vdig_suspend>;
+	};
 
-&imx586_ois {
-	compatible = "oneplus,guacamoleb-lc898124ep3";
-	vdda-supply = <&guacamoleb_ois_vaf>;
-	vddd-supply = <&vreg_s8c_1p3>;
-};
+	cam_actuator7: qcom,actuator@7 {
+		cell-index = <7>;
+		compatible = "qcom,actuator";
+		reg = <7>;
+		cci-device = <0>;
+		cci-master = <1>;
 
-&imx586_vaf {
-	pins = "gpio35";
+		cam_vaf-supply = <&vreg_bob>;
+		regulator-names = "cam_vaf";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <3300000>;
+		rgltr-max-voltage = <3300000>;
+		rgltr-load-current = <0>;
+
+		gpios = <&tlmm 35 GPIO_ACTIVE_HIGH>;
+		gpio-vaf = <0>;
+		gpio-req-tbl-num = <0>;
+		gpio-req-tbl-flags = <0>;
+		gpio-req-tbl-label = "CAM_VAF_0";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear0_vaf_active>;
+		pinctrl-1 = <&cam_rear0_vaf_suspend>;
+	};
+
+	cam_actuator8: qcom,actuator@8 {
+		cell-index = <8>;
+		compatible = "qcom,actuator";
+		reg = <8>;
+		cci-device = <0>;
+		cci-master = <0>;
+
+		cam_vaf-supply = <&vreg_bob>;
+		regulator-names = "cam_vaf";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <3300000>;
+		rgltr-max-voltage = <3300000>;
+		rgltr-load-current = <0>;
+
+		gpios = <&tlmm 35 GPIO_ACTIVE_HIGH>;
+		gpio-vaf = <0>;
+		gpio-req-tbl-num = <0>;
+		gpio-req-tbl-flags = <0>;
+		gpio-req-tbl-label = "CAM_VAF_1";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear0_vaf_active>;
+		pinctrl-1 = <&cam_rear0_vaf_suspend>;
+	};
+
+	cam_ois2: qcom,ois@2 {
+		cell-index = <2>;
+		compatible = "qcom,ois";
+		reg = <2>;
+		cci-device = <0>;
+		cci-master = <1>;
+		ois_gyro,id = <3>;
+
+		cam_vio-supply = <&vreg_l1c_1p8>;
+		cam_vdig-supply = <&vreg_s8c_1p3>;
+		cam_vaf-supply = <&vreg_bob>;
+		regulator-names = "cam_vio", "cam_vdig", "cam_vaf";
+		rgltr-cntrl-support;
+		rgltr-min-voltage = <0 1352000 3300000>;
+		rgltr-max-voltage = <0 1352000 3300000>;
+		rgltr-load-current = <0 1100000 0>;
+
+		use-shared-clk;
+
+		gpios = <&tlmm 87 GPIO_ACTIVE_HIGH>;
+		gpio-vaf = <0>;
+		gpio-req-tbl-num = <0>;
+		gpio-req-tbl-flags = <0>;
+		gpio-req-tbl-label = "OIS_REAR_0";
+
+		pinctrl-names = "cam_default", "cam_suspend";
+		pinctrl-0 = <&cam_rear0_ois_active>;
+		pinctrl-1 = <&cam_rear0_ois_suspend>;
+	};
 };
 
 &pm8150l_gpios {
-	guacamoleb_front_vdig: front-camera-vdig-state {
+	cam_front_vdig_active: cam-front-vdig-active-state {
 		pins = "gpio1";
 		function = "normal";
 		power-source = <0>;
 		input-disable;
 		output-low;
 	};
+
+	cam_front_vdig_suspend: cam-front-vdig-suspend-state {
+		pins = "gpio1";
+		function = "normal";
+		power-source = <0>;
+		input-disable;
+		bias-pull-down;
+	};
+
+	cam_rear1_vdig_active: cam-rear1-vdig-active-state {
+		pins = "gpio2";
+		function = "normal";
+		power-source = <0>;
+		input-disable;
+		output-low;
+	};
+
+	cam_rear1_vdig_suspend: cam-rear1-vdig-suspend-state {
+		pins = "gpio2";
+		function = "normal";
+		power-source = <0>;
+		input-disable;
+		bias-pull-down;
+	};
 };
 
-&s5k3m5_vana {
-	status = "disabled";
+&spectra {
+	cam_flash0: qcom,camera-flash0 {
+		cell-index = <0>;
+		compatible = "qcom,camera-flash";
+		leds = <&rear_flash0>, <&rear_flash1>;
+	};
+
+	cam_flash1: qcom,camera-flash1 {
+		cell-index = <1>;
+		compatible = "qcom,camera-flash";
+		leds = <&rear_flash0>, <&rear_flash1>;
+	};
 };
 
 &tlmm {
-	guacamoleb_ois_en: camera-ois-enable-state {
+	cam_rear0_ois_active: cam-rear0-ois-active-state {
 		pins = "gpio87";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	cam_rear0_ois_suspend: cam-rear0-ois-suspend-state {
+		pins = "gpio87";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_rear0_pvdd_active: cam-rear0-pvdd-active-state {
+		pins = "gpio25";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_pvdd_suspend: cam-rear0-pvdd-suspend-state {
+		pins = "gpio25";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_rear0_vaf_active: cam-rear0-vaf-active-state {
+		pins = "gpio35";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_vaf_suspend: cam-rear0-vaf-suspend-state {
+		pins = "gpio35";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_rear0_vdig_active: cam-rear0-vdig-active-state {
+		pins = "gpio24";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_vdig_suspend: cam-rear0-vdig-suspend-state {
+		pins = "gpio24";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 };
