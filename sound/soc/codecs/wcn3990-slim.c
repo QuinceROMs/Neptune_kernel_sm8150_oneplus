@@ -100,6 +100,12 @@ static unsigned int wcn3990_port_register(enum wcn3990_dai_id id)
 	return id == WCN3990_DAI_RX ? WCN3990_RX_PORT_CONFIG : WCN3990_TX_PORT_CONFIG;
 }
 
+/* These rates use the pushed protocol instead of the isochronous one. */
+static bool wcn3990_rate_is_pushed(unsigned int rate)
+{
+	return rate == 44100 || rate == 88200;
+}
+
 static int wcn3990_enable_port(struct wcn3990_slim *wcn, enum wcn3990_dai_id id,
 			       unsigned int rate)
 {
@@ -108,7 +114,7 @@ static int wcn3990_enable_port(struct wcn3990_slim *wcn, enum wcn3990_dai_id id,
 
 	if (id == WCN3990_DAI_RX) {
 		val = BIT(0);
-		if (rate == 44100 || rate == 88200) {
+		if (wcn3990_rate_is_pushed(rate)) {
 			val = slim_readb(ifd, WCN3990_RX_MULTI_CHANNEL);
 			if (val < 0)
 				return val;
@@ -237,6 +243,9 @@ static int wcn3990_release_path(struct wcn3990_slim *wcn, enum wcn3990_dai_id id
 	if (!path->prepared)
 		return 0;
 
+	/* A pushed sink port is disconnected while its channel still exists. */
+	if (id == WCN3990_DAI_RX && wcn3990_rate_is_pushed(path->rate))
+		slim_stream_disconnect(path->stream);
 	ret = slim_stream_disable(path->stream);
 	slim_stream_unprepare(path->stream);
 	port_ret = slim_writeb(wcn->ifd, wcn3990_port_register(id), 0);
