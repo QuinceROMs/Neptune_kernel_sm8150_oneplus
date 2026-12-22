@@ -46,9 +46,13 @@ enum guacamole_headset_switch {
 #define GUAC_VENDOR_OFILM	6
 
 #if IS_ENABLED(CONFIG_ONEPLUS_PROJECT_INFO)
-void oneplus_camera_module_info(bool front, const u8 *data, size_t len);
+void oneplus_camera_module_info(const u8 *data, size_t len);
+/* The strings must stay valid, slots follow the camera sensor cell-index. */
+void oneplus_camera_sensor_info(unsigned int slot, const char *model, const char *vendor);
 #else
-static inline void oneplus_camera_module_info(bool front, const u8 *data, size_t len) {}
+static inline void oneplus_camera_module_info(const u8 *data, size_t len) {}
+static inline void oneplus_camera_sensor_info(unsigned int slot, const char *model,
+					      const char *vendor) {}
 #endif
 
 struct input_dev;

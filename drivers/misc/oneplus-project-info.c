@@ -12,7 +12,6 @@
 #include <linux/device.h>
 #include <linux/err.h>
 #include <linux/gpio/consumer.h>
-#include <linux/i2c.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/kobject.h>
@@ -41,7 +40,6 @@
 #include <linux/unaligned.h>
 
 #include <dt-bindings/arm/qcom,ids.h>
-#include <media/v4l2-subdev.h>
 #include <scsi/scsi_common.h>
 #if IS_REACHABLE(CONFIG_SCSI_UFS_QCOM)
 #include <scsi/scsi_driver.h>
@@ -660,50 +658,65 @@ static ssize_t comp_ufs_show(struct kobject *kobj,
 
 static struct kobj_attribute comp_attr_ufs = __ATTR(ufs, 0444, comp_ufs_show, NULL);
 
-static ssize_t project_info_camera(char *buf, const char *compatible,
-				   const char *model, const char *vendor)
+struct camera_sensor_info {
+	const char *node;
+	const char *model;
+	const char *vendor;
+};
+
+/* Indexed by the cell-index of the camera sensor. */
+static struct camera_sensor_info camera_sensors[] = {
+	{ "cam_r0" }, { "cam_r1" }, { "cam_f0" }, { "cam_r2" },
+};
+
+static int devinfo_camera_show(struct seq_file *m, void *v)
 {
-#if IS_REACHABLE(CONFIG_I2C)
-	struct device_node *np __free(device_node) =
-		of_find_compatible_node(NULL, NULL, compatible);
-	struct device *dev __free(put_device) =
-		np ? bus_find_device_by_of_node(&i2c_bus_type, np) : NULL;
+	const struct camera_sensor_info *info = m->private;
 
-	if (dev) {
-		scoped_guard(device_try, dev) {
-			const struct v4l2_subdev *sd = dev_get_drvdata(dev);
-
-			if (!device_is_bound(dev) || strcmp(dev->driver->name, model) || !sd)
-				break;
-
-			/* Both front modules probe at the same I2C address. */
-			if (!strcmp(model, "imx471") && str_has_prefix(sd->name, "imx520 "))
-				model = "imx520";
-
-			return sysfs_emit(buf, "VER:\t%s\nMANU:\t%s\n", model, vendor);
-		}
-	}
-#endif
-	return sysfs_emit(buf, "VER:\tN/A\nMANU:\tN/A\n");
+	seq_printf(m, "Device version:\t\t%s\n", info->model);
+	seq_printf(m, "Device manufacture:\t%s\n", info->vendor);
+	return 0;
 }
 
-#define PROJECT_INFO_CAMERA(_name, _compat, _model, _vendor)		\
+void oneplus_camera_sensor_info(unsigned int slot, const char *model, const char *vendor)
+{
+	struct camera_sensor_info *info;
+
+	if (slot >= ARRAY_SIZE(camera_sensors))
+		return;
+
+	info = &camera_sensors[slot];
+	guard(mutex)(&pinfo.lock);
+	if (!info->model && pinfo.devinfo_dir)
+		proc_create_single_data(info->node, 0444, pinfo.devinfo_dir,
+					devinfo_camera_show, info);
+	info->model = model;
+	info->vendor = vendor;
+}
+
+static ssize_t project_info_camera(char *buf, unsigned int slot)
+{
+	const struct camera_sensor_info *info = &camera_sensors[slot];
+
+	guard(mutex)(&pinfo.lock);
+	return sysfs_emit(buf, "VER:\t%s\nMANU:\t%s\n", info->model ?: "N/A",
+			  info->vendor ?: "N/A");
+}
+
+#define PROJECT_INFO_CAMERA(_name, _slot)				\
 static ssize_t comp_##_name##_show(struct kobject *kobj,			\
 				   struct kobj_attribute *attr,		\
 				   char *buf)				\
 {									\
-	return project_info_camera(buf, _compat, _model, _vendor);	\
+	return project_info_camera(buf, _slot);				\
 }									\
 static struct kobj_attribute comp_attr_##_name =			\
 	__ATTR(_name, 0444, comp_##_name##_show, NULL)
 
-PROJECT_INFO_CAMERA(f_camera, "oneplus,guacamole-imx471", "imx471", "Sony");
-PROJECT_INFO_CAMERA(r_camera, pinfo.guacamoleb ? "oneplus,guacamoleb-imx586" :
-		    "oneplus,guacamole-imx586", "imx586", "Sony");
-PROJECT_INFO_CAMERA(second_r_camera, pinfo.guacamoleb ? "galaxycore,gc5035" :
-		    "oneplus,guacamole-s5k3m5", pinfo.guacamoleb ? "gc5035" : "s5k3m5",
-		    pinfo.guacamoleb ? "GalaxyCore" : "Samsung");
-PROJECT_INFO_CAMERA(third_r_camera, "oneplus,guacamole-imx481", "imx481", "Sony");
+PROJECT_INFO_CAMERA(r_camera, 0);
+PROJECT_INFO_CAMERA(second_r_camera, 1);
+PROJECT_INFO_CAMERA(f_camera, 2);
+PROJECT_INFO_CAMERA(third_r_camera, 3);
 
 struct camera_module_info {
 	struct kobj_attribute attr;
@@ -731,19 +744,22 @@ static struct camera_module_info front_module = {
 	.attr = __ATTR(f_module, 0444, camera_module_show, NULL),
 };
 
-void oneplus_camera_module_info(bool front, const u8 *data, size_t len)
+void oneplus_camera_module_info(const u8 *data, size_t len)
 {
-	struct camera_module_info *info = front ? &front_module : &rear_module;
+	struct camera_module_info *info;
 	unsigned int century, year, month, day;
 	const char *name;
 	u16 vendor, sensor;
+	bool front;
 
 	if (len < 8)
 		return;
 
 	vendor = get_unaligned_le16(data);
 	sensor = get_unaligned_le16(data + 6);
-	if (front && sensor == 0x55 && vendor == GUAC_VENDOR_SUNNY)
+	front = sensor == 0x55;
+	info = front ? &front_module : &rear_module;
+	if (front && vendor == GUAC_VENDOR_SUNNY)
 		name = "SUNNY";
 	else if (!front && sensor == 0x56 && vendor == GUAC_VENDOR_SEMCO)
 		name = "SEMCO";

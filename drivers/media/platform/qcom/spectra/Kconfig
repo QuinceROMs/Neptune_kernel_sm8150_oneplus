@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SPECTRA_CAMERA
+	bool "Qualcomm Spectra camera stack for CamX"
+	depends on ARCH_QCOM && VIDEO_DEV && I2C && IOMMU_API && QCOM_SCM
+	depends on DMABUF_HEAPS_SYSTEM
+	select VIDEO_V4L2_SUBDEV_API
+	select MEDIA_CONTROLLER
+	select GENERIC_ALLOCATOR
+	help
+	  Camera request manager, IFE, ICP, JPEG, FD, LRME and sensor drivers
+	  with the interface used by the CamX userspace of SM8150 devices.
