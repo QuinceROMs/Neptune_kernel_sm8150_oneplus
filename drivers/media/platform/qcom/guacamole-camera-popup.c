@@ -13,6 +13,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/oneplus/guacamole.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/pm.h>
@@ -56,7 +57,7 @@ enum guacamole_popup_calibration_field {
 	POPUP_CALIBRATION_FIELDS,
 };
 
-/* The OnePlus 7 Pro defaults have no per-module endpoint samples. */
+/* The board defaults have no per-module endpoint samples. */
 static const u16 guacamole_popup_defaults[POPUP_CALIBRATION_FIELDS] = {
 	[POPUP_DOWN_LIMIT] = 150,
 	[POPUP_UP_LIMIT] = 150,
@@ -708,7 +709,7 @@ static int guacamole_popup_parse_calibration(const char *buf, size_t count, u16 
 	}
 
 	/* The vendor driver ignores incomplete CameraHelper records. */
-	if (!cursor && of_machine_is_compatible("oneplus,guacamole"))
+	if (!cursor && oneplus_sm8150_has_camera_lift())
 		return -ENODATA;
 
 	cal[POPUP_SENSITIVITY] = GUACAMOLE_POPUP_SENSITIVITY_0P034MT;
@@ -720,7 +721,7 @@ static int guacamole_popup_parse_calibration(const char *buf, size_t count, u16 
 		return -EINVAL;
 
 	/* Permit an exact readback of the uncalibrated board preset. */
-	if (of_machine_is_compatible("oneplus,guacamole") &&
+	if (oneplus_sm8150_has_camera_lift() &&
 	    guacamole_popup_is_preset(cal))
 		return 0;
 
@@ -1064,7 +1065,7 @@ static ssize_t position_class_show(const struct class *class,
 		return position_show(guacamole_popup_active->dev,
 				     &dev_attr_position, buf);
 
-	if (of_machine_is_compatible("oneplus,guacamole"))
+	if (oneplus_sm8150_has_camera_lift())
 		return -ENODATA;
 
 	return sysfs_emit(buf, "%u\n", POPUP_POSITION_CLOSED);
@@ -1334,7 +1335,7 @@ static int __init guacamole_popup_init(void)
 {
 	int ret;
 
-	if (of_machine_is_compatible("oneplus,guacamole"))
+	if (oneplus_sm8150_has_camera_lift())
 		memcpy(guacamole_popup_fallback_cal, guacamole_popup_defaults,
 		       sizeof(guacamole_popup_defaults));
 

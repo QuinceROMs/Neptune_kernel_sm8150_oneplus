@@ -14,6 +14,13 @@ static inline bool oneplus_sm8150_has_s3706(void)
 	       of_machine_is_compatible("oneplus,hotdogb");
 }
 
+static inline bool oneplus_sm8150_has_camera_lift(void)
+{
+	return of_machine_is_compatible("oneplus,guacamole") ||
+	       of_machine_is_compatible("oneplus,hotdog") ||
+	       of_machine_is_compatible("oneplus,hotdogg");
+}
+
 static inline bool oneplus_sm8150_machine(void)
 {
 	/* Older Guacamole DTBs predate the family compatible. */
