@@ -1899,6 +1899,9 @@ static int do_execveat_common(int fd, struct filename *filename,
 	struct linux_binprm bprm;
 	int retval;
 
+	if (IS_ERR(filename))
+		return PTR_ERR(filename);
+
 	/*
 	 * Fast-fail the ENOENT case for $PATH walk failures, avoiding the
 	 * allocation of bprm, mm, etc, and before parsing arguments.
