@@ -248,6 +248,7 @@ EXPORT_SYMBOL_GPL(venus_msm_qbuf);
 int venus_msm_dqbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 {
 	struct venus_inst *inst = to_inst(file);
+	struct vb2_v4l2_buffer *vbuf;
 	struct vb2_queue *vq;
 	unsigned int i;
 	int ret;
@@ -264,6 +265,10 @@ int venus_msm_dqbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 	buf->memory = V4L2_MEMORY_USERPTR;
 	if (ret)
 		return ret;
+
+	/* vb2 clears this bit because it is V4L2_BUF_FLAG_IN_REQUEST upstream. */
+	vbuf = to_vb2_v4l2_buffer(vb2_get_buffer(vq, buf->index));
+	buf->flags |= vbuf->flags & VIDC_MSM_BUF_FLAG_ENDOFSUBFRAME;
 
 	for (i = 0; i < buf->length; i++) {
 		struct v4l2_plane *plane = &buf->m.planes[i];
