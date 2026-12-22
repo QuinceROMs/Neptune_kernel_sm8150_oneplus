@@ -43,7 +43,6 @@
 
 #define IMX586_RATE_XCLK	19200000
 #define IMX586_TRIOS		3
-#define IMX586_RAW_CODE		MEDIA_BUS_FMT_SBGGR10_1X10
 #define IMX586_VTS_MAX		65535
 #define IMX586_EXPOSURE_MARGIN	48
 #define IMX586_GAIN_MIN		112
@@ -365,6 +364,12 @@ static inline struct imx586 *to_imx586(struct v4l2_subdev *sd)
 	return container_of(sd, struct imx586, sd);
 }
 
+/* The Pro modules mirror and flip the image, which reverses the Bayer order. */
+static u32 imx586_format_code(const struct imx586 *sensor)
+{
+	return sensor->standalone ? MEDIA_BUS_FMT_SRGGB10_1X10 : MEDIA_BUS_FMT_SBGGR10_1X10;
+}
+
 static int imx586_validate_firmware(const struct firmware *fw)
 {
 	u8 digest[SHA256_DIGEST_SIZE];
@@ -578,7 +583,7 @@ int imx586_camx_acquire(struct v4l2_subdev *sd)
 
 	WRITE_ONCE(sensor->camx_mode, &imx586_modes[0]);
 	camx_sensor_set_pad_mode(v4l2_subdev_get_locked_active_state(sd), sensor->camx_mode,
-				 IMX586_RAW_CODE);
+				 imx586_format_code(sensor));
 	sensor->camx_state = CAMX_SENSOR_LEASED;
 
 	return 0;
@@ -605,7 +610,7 @@ void imx586_camx_release(struct v4l2_subdev *sd)
 	sensor->seamless_firmware = NULL;
 	sensor->seamless_error = 0;
 	camx_sensor_set_pad_mode(v4l2_subdev_get_locked_active_state(sd), sensor->mode,
-				 IMX586_RAW_CODE);
+				 imx586_format_code(sensor));
 	pm_runtime_put_sync_suspend(sd->dev);
 }
 
@@ -791,7 +796,8 @@ int imx586_camx_configure(struct v4l2_subdev *sd, enum camx_sensor_config config
 	sensor->camx_hts = mode->hts;
 	sensor->camx_hdr_stats = false;
 	sensor->camx_needs_mode = false;
-	camx_sensor_set_pad_mode(v4l2_subdev_get_locked_active_state(sd), mode, IMX586_RAW_CODE);
+	camx_sensor_set_pad_mode(v4l2_subdev_get_locked_active_state(sd), mode,
+				 imx586_format_code(sensor));
 	sensor->camx_state = CAMX_SENSOR_CONFIGURED;
 	return 0;
 }
@@ -1293,7 +1299,7 @@ static int imx586_enum_mbus_code(struct v4l2_subdev *sd,
 {
 	if (code->index)
 		return -EINVAL;
-	code->code = IMX586_RAW_CODE;
+	code->code = imx586_format_code(to_imx586(sd));
 	return 0;
 }
 
@@ -1307,7 +1313,7 @@ static int imx586_enum_frame_size(struct v4l2_subdev *sd,
 	};
 	const struct camx_sensor_mode *mode;
 
-	if (size->index >= ARRAY_SIZE(sizes) || size->code != IMX586_RAW_CODE)
+	if (size->index >= ARRAY_SIZE(sizes) || size->code != imx586_format_code(to_imx586(sd)))
 		return -EINVAL;
 
 	mode = &imx586_modes[sizes[size->index]];
@@ -1320,7 +1326,7 @@ static int imx586_enum_frame_interval(struct v4l2_subdev *sd,
 				      struct v4l2_subdev_state *state,
 				      struct v4l2_subdev_frame_interval_enum *fie)
 {
-	if (fie->code != IMX586_RAW_CODE)
+	if (fie->code != imx586_format_code(to_imx586(sd)))
 		return -EINVAL;
 
 	return camx_sensor_enum_intervals(imx586_modes, IMX586_MODE_QHDR_STANDALONE, fie);
@@ -1373,7 +1379,7 @@ static int imx586_set_format(struct v4l2_subdev *sd, struct v4l2_subdev_state *s
 		imx586_set_mode(sensor, mode);
 	}
 
-	camx_sensor_set_pad_mode(state, mode, IMX586_RAW_CODE);
+	camx_sensor_set_pad_mode(state, mode, imx586_format_code(sensor));
 	fmt->format = *v4l2_subdev_state_get_format(state, fmt->pad);
 	return 0;
 }
@@ -1414,7 +1420,7 @@ static int imx586_set_frame_interval(struct v4l2_subdev *sd,
 
 	if (fi->which == V4L2_SUBDEV_FORMAT_ACTIVE)
 		imx586_set_mode(sensor, mode);
-	camx_sensor_set_pad_mode(state, mode, IMX586_RAW_CODE);
+	camx_sensor_set_pad_mode(state, mode, imx586_format_code(sensor));
 	return imx586_get_frame_interval(sd, state, fi);
 }
 
@@ -1481,7 +1487,7 @@ static int imx586_get_frame_desc(struct v4l2_subdev *sd, unsigned int pad,
 	fd->type = V4L2_MBUS_FRAME_DESC_TYPE_CSI2;
 	fd->num_entries = 1;
 	fd->entry[0] = (struct v4l2_mbus_frame_desc_entry) {
-		.pixelcode = IMX586_RAW_CODE,
+		.pixelcode = imx586_format_code(sensor),
 		.bus.csi2.dt = MIPI_CSI2_DT_RAW10,
 	};
 
@@ -1531,7 +1537,7 @@ static int imx586_get_mbus_config(struct v4l2_subdev *sd, unsigned int pad,
 static int imx586_init_state(struct v4l2_subdev *sd,
 			     struct v4l2_subdev_state *state)
 {
-	camx_sensor_set_pad_mode(state, &imx586_modes[0], IMX586_RAW_CODE);
+	camx_sensor_set_pad_mode(state, &imx586_modes[0], imx586_format_code(to_imx586(sd)));
 	return 0;
 }
 
