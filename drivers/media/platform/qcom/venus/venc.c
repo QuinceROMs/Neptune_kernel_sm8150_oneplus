@@ -610,7 +610,9 @@ venc_encoder_cmd(struct file *file, void *fh, struct v4l2_encoder_cmd *cmd)
 
 		ret = hfi_session_process_buf(inst, &fdata);
 
-		inst->enc_state = VENUS_ENC_STATE_DRAIN;
+		/* An msm_vidc client keeps encoding after the end of stream. */
+		if (!inst->core->msm_vidc)
+			inst->enc_state = VENUS_ENC_STATE_DRAIN;
 	} else if (cmd->cmd == V4L2_ENC_CMD_START) {
 		if (inst->enc_state == VENUS_ENC_STATE_DRAIN) {
 			ret = -EBUSY;
@@ -625,6 +627,21 @@ venc_encoder_cmd(struct file *file, void *fh, struct v4l2_encoder_cmd *cmd)
 unlock:
 	mutex_unlock(&inst->lock);
 	return ret;
+}
+
+/* msm_vidc clients send the decoder command to the encoder node as well. */
+static int
+venc_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
+{
+	struct v4l2_encoder_cmd enc = {
+		.cmd = cmd->cmd,
+		.flags = cmd->flags,
+	};
+
+	if (!to_inst(file)->core->msm_vidc)
+		return -ENOTTY;
+
+	return venc_encoder_cmd(file, fh, &enc);
 }
 
 static const struct v4l2_ioctl_ops venc_ioctl_ops = {
@@ -656,6 +673,7 @@ static const struct v4l2_ioctl_ops venc_ioctl_ops = {
 	.vidioc_unsubscribe_event = v4l2_event_unsubscribe,
 	.vidioc_try_encoder_cmd = v4l2_m2m_ioctl_try_encoder_cmd,
 	.vidioc_encoder_cmd = venc_encoder_cmd,
+	.vidioc_decoder_cmd = venc_decoder_cmd,
 };
 
 static int venc_pm_get(struct venus_inst *inst)
