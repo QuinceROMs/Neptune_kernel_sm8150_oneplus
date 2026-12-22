@@ -15,13 +15,26 @@
 #include "wcd934x-mad.h"
 
 #define WCD934X_CODEC_HWDEP	1000
-#define WCD934X_MAD_CAL_TYPE	1
-#define WCD934X_MAD_MAX_CAL	4096
 #define WCD934X_MAD_CAL_FW	"wcd934x/wcd934x_mad_audio.bin"
 
 #define WCD934X_MAD_RESET	BIT(1)
 #define WCD934X_MAD_CLK		BIT(0)
 #define WCD934X_MAD_AUDIO_EN	GENMASK(1, 0)
+
+/* Shared codec hwdep ABI used by the OnePlus audio HAL. */
+enum wcd934x_cal_type {
+	WCD934X_CAL_ANC,
+	WCD934X_CAL_MAD,
+	WCD934X_CAL_MBHC,
+	WCD934X_CAL_VBAT,
+};
+
+static const u32 wcd934x_cal_max[] = {
+	[WCD934X_CAL_ANC] = 16384,
+	[WCD934X_CAL_MAD] = 4096,
+	[WCD934X_CAL_MBHC] = 4096,
+	[WCD934X_CAL_VBAT] = 72,
+};
 
 struct wcd934x_mad_request {
 	u32 size;
@@ -68,26 +81,33 @@ struct wcd934x_mad_cal {
 static_assert(sizeof(struct wcd934x_mad_cal) == 148);
 
 struct wcd934x_mad {
-	struct mutex lock; /* Protects the calibration snapshot. */
-	struct wcd934x_mad_cal cal;
-	bool calibrated;
+	struct mutex lock; /* Protects all calibration snapshots. */
+	struct {
+		void *data;
+		u32 size;
+	} cal[ARRAY_SIZE(wcd934x_cal_max)];
 };
 
 static int wcd934x_mad_store(struct snd_hwdep *hw, u32 size, u32 type,
 			     const void __user *data)
 {
 	struct wcd934x_mad *mad = hw->private_data;
-	struct wcd934x_mad_cal cal;
+	void *copy;
 
-	if (type != WCD934X_MAD_CAL_TYPE || size < sizeof(cal) ||
-	    size > WCD934X_MAD_MAX_CAL)
+	if (type >= ARRAY_SIZE(wcd934x_cal_max) || !size ||
+	    size > wcd934x_cal_max[type])
 		return -EINVAL;
-	if (copy_from_user(&cal, data, sizeof(cal)))
-		return -EFAULT;
+	if (type == WCD934X_CAL_MAD && size < sizeof(struct wcd934x_mad_cal))
+		return -EINVAL;
+
+	copy = memdup_user(data, size);
+	if (IS_ERR(copy))
+		return PTR_ERR(copy);
 
 	guard(mutex)(&mad->lock);
-	mad->cal = cal;
-	mad->calibrated = true;
+	kfree(mad->cal[type].data);
+	mad->cal[type].data = copy;
+	mad->cal[type].size = size;
 	return 0;
 }
 
@@ -121,7 +141,12 @@ static int wcd934x_mad_ioctl_compat(struct snd_hwdep *hw, struct file *file,
 
 static void wcd934x_mad_free(struct snd_hwdep *hw)
 {
-	kfree(hw->private_data);
+	struct wcd934x_mad *mad = hw->private_data;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(mad->cal); i++)
+		kfree(mad->cal[i].data);
+	kfree(mad);
 }
 
 struct wcd934x_mad *wcd934x_mad_new(struct snd_card *card)
@@ -156,8 +181,8 @@ static int wcd934x_mad_get_cal(struct wcd934x_mad *mad, struct device *dev,
 
 	if (mad) {
 		guard(mutex)(&mad->lock);
-		if (mad->calibrated) {
-			*cal = mad->cal;
+		if (mad->cal[WCD934X_CAL_MAD].size >= sizeof(*cal)) {
+			memcpy(cal, mad->cal[WCD934X_CAL_MAD].data, sizeof(*cal));
 			return 0;
 		}
 	}
