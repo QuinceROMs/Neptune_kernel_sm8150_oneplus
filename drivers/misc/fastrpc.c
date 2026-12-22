@@ -307,12 +307,16 @@ struct fastrpc_invoke_ctx {
 	struct kref refcount;
 	struct completion work;
 	struct work_struct put_work;
+	/* On fl->interrupted while its thread is away from the wait. */
+	struct list_head node;
 	struct fastrpc_msg msg;
 	struct fastrpc_user *fl;
 	struct fastrpc_map **maps;
 	struct fastrpc_legacy_perf *perf;
 	struct fastrpc_buf *buf;
 	const struct fastrpc_invoke_args *args;
+	/* Copy of args which outlives an interrupted ioctl. */
+	const struct fastrpc_invoke_args *saved_args;
 	struct fastrpc_buf_overlap *olaps;
 	struct fastrpc_channel_ctx *cctx;
 	struct fastrpc_map *inline_maps[FASTRPC_STACK_ARGS];
@@ -382,6 +386,7 @@ struct fastrpc_user {
 	struct list_head maps;
 	DECLARE_HASHTABLE(map_hash, 6);
 	struct list_head mmaps;
+	struct list_head interrupted;
 
 	struct fastrpc_channel_ctx *cctx;
 	struct fastrpc_session_ctx *sctx;
@@ -863,6 +868,7 @@ static void fastrpc_context_free(struct kref *ref)
 
 	if (ctx->maps && ctx->maps != ctx->inline_maps)
 		kfree(ctx->maps);
+	kfree(ctx->saved_args);
 	kmem_cache_free(fastrpc_ctx_cache, ctx);
 
 	/* Release the reference taken in fastrpc_context_alloc() */
@@ -1683,6 +1689,11 @@ static void fastrpc_complete_invoke(struct fastrpc_invoke_ctx *ctx, int retval)
 	}
 }
 
+static u32 fastrpc_current_tid(struct fastrpc_user *fl)
+{
+	return current->pid | (fl->client_id & FASTRPC_LEGACY_SESSION_BIT);
+}
+
 static int fastrpc_invoke_send(struct fastrpc_invoke_ctx *ctx, u32 kernel, u32 handle)
 {
 	struct fastrpc_channel_ctx *cctx = ctx->cctx;
@@ -1693,7 +1704,7 @@ static int fastrpc_invoke_send(struct fastrpc_invoke_ctx *ctx, u32 kernel, u32 h
 	int i, idx, ret;
 
 	msg->client_id = fl->client_id;
-	msg->tid = current->pid | (fl->client_id & FASTRPC_LEGACY_SESSION_BIT);
+	msg->tid = fastrpc_current_tid(fl);
 
 	if (kernel)
 		msg->client_id = 0;
@@ -1760,9 +1771,8 @@ static inline int fastrpc_wait_for_response(struct fastrpc_invoke_ctx *ctx,
 			err = -ETIMEDOUT;
 	} else {
 		/*
-		 * Keep a sleeping listener on its original RPC across suspend.
-		 * Restarting the ioctl would queue a second request while the
-		 * DSP still owns the first one.
+		 * Suspend leaves the thread waiting. Signals and the cgroup
+		 * freezer do not: see fastrpc_context_save().
 		 */
 		err = wait_for_completion_state(&ctx->work,
 						TASK_INTERRUPTIBLE | TASK_FREEZABLE);
@@ -1771,11 +1781,86 @@ static inline int fastrpc_wait_for_response(struct fastrpc_invoke_ctx *ctx,
 	return err;
 }
 
+/*
+ * The DSP queues one request per thread and asserts on a second one, so a
+ * restarted ioctl has to go back to waiting for the request it already sent.
+ */
+static bool fastrpc_context_save(struct fastrpc_invoke_ctx *ctx)
+{
+	struct fastrpc_user *fl = ctx->fl;
+
+	if (ctx->nscalars && !ctx->saved_args) {
+		ctx->saved_args = kmemdup_array(ctx->args, ctx->nscalars,
+						sizeof(*ctx->args), GFP_KERNEL);
+		if (!ctx->saved_args)
+			return false;
+		ctx->args = ctx->saved_args;
+	}
+
+	spin_lock(&fl->lock);
+	list_add(&ctx->node, &fl->interrupted);
+	spin_unlock(&fl->lock);
+
+	return true;
+}
+
+static struct fastrpc_invoke_ctx *fastrpc_context_restore(struct fastrpc_user *fl,
+							  u32 handle, u32 sc)
+{
+	struct fastrpc_invoke_ctx *ctx = NULL, *iter;
+	u32 tid = fastrpc_current_tid(fl);
+	unsigned long flags;
+	bool same, pending;
+
+	spin_lock(&fl->lock);
+	list_for_each_entry(iter, &fl->interrupted, node) {
+		if (iter->msg.tid == tid) {
+			ctx = iter;
+			break;
+		}
+	}
+	spin_unlock(&fl->lock);
+	if (!ctx)
+		return NULL;
+
+	same = ctx->msg.handle == handle && ctx->sc == sc;
+	spin_lock_irqsave(&fl->cctx->lock, flags);
+	pending = ctx->response_pending;
+	if (same)
+		ctx->interrupted = false;
+	spin_unlock_irqrestore(&fl->cctx->lock, flags);
+	if (!same && pending)
+		return ERR_PTR(-EBUSY);
+
+	spin_lock(&fl->lock);
+	list_del(&ctx->node);
+	spin_unlock(&fl->lock);
+	if (same)
+		return ctx;
+
+	/* The thread gave up on a request which has been answered since. */
+	fastrpc_context_put(ctx);
+	return NULL;
+}
+
+static void fastrpc_context_drop_saved(struct fastrpc_user *fl)
+{
+	struct fastrpc_invoke_ctx *ctx, *next;
+	LIST_HEAD(saved);
+
+	spin_lock(&fl->lock);
+	list_splice_init(&fl->interrupted, &saved);
+	spin_unlock(&fl->lock);
+
+	list_for_each_entry_safe(ctx, next, &saved, node)
+		fastrpc_context_put(ctx);
+}
+
 static int fastrpc_do_invoke(struct fastrpc_user *fl, u32 kernel, u32 handle, u32 sc, int pd,
 			     const struct fastrpc_invoke_args *args, u32 __user *crc)
 {
 	struct fastrpc_invoke_ctx *ctx = NULL;
-	bool awake, wake_held, drop_completion_ref = false;
+	bool awake = false, saved = false, wake_held, drop_completion_ref = false;
 	unsigned long flags;
 	u64 started, stage;
 	int err = 0;
@@ -1790,6 +1875,16 @@ static int fastrpc_do_invoke(struct fastrpc_user *fl, u32 kernel, u32 handle, u3
 			    (fl->legacy && handle == FASTRPC_DSP_UTILITIES_HANDLE))) {
 		dev_warn_ratelimited(fl->sctx->dev, "user app trying to send a kernel RPC message (%d)\n",  handle);
 		return -EPERM;
+	}
+
+	if (!kernel) {
+		ctx = fastrpc_context_restore(fl, handle, sc);
+		if (IS_ERR(ctx))
+			return PTR_ERR(ctx);
+		if (ctx) {
+			started = fastrpc_perf_start(ctx);
+			goto wait;
+		}
 	}
 
 	ctx = fastrpc_context_alloc(fl, sc, pd, args);
@@ -1815,9 +1910,12 @@ static int fastrpc_do_invoke(struct fastrpc_user *fl, u32 kernel, u32 handle, u3
 	if (err)
 		goto bail;
 
+wait:
 	err = fastrpc_wait_for_response(ctx, kernel);
-	if (err)
+	if (err) {
+		saved = err == -ERESTARTSYS && fastrpc_context_save(ctx);
 		goto bail;
+	}
 	if (ctx->retval == -EPIPE) {
 		err = -EPIPE;
 		goto bail;
@@ -1860,7 +1958,8 @@ bail:
 	fastrpc_legacy_relax(fl, wake_held);
 	if (drop_completion_ref)
 		fastrpc_context_put(ctx);
-	fastrpc_context_put(ctx);
+	if (!saved)
+		fastrpc_context_put(ctx);
 
 	if (err)
 		dev_dbg(fl->sctx->dev, "Error: Invoke Failed %d\n", err);
@@ -2122,6 +2221,7 @@ static int fastrpc_device_release(struct inode *inode, struct file *file)
 {
 	struct fastrpc_user *fl = file->private_data;
 
+	fastrpc_context_drop_saved(fl);
 	fastrpc_release_current_dsp_process(fl);
 	file->private_data = NULL;
 	fastrpc_user_put(fl);
@@ -2144,6 +2244,7 @@ static struct fastrpc_user *fastrpc_user_alloc(bool secure)
 	INIT_LIST_HEAD(&fl->maps);
 	hash_init(fl->map_hash);
 	INIT_LIST_HEAD(&fl->mmaps);
+	INIT_LIST_HEAD(&fl->interrupted);
 	fl->is_secure_dev = secure;
 	kref_init(&fl->refcount);
 
@@ -2748,6 +2849,7 @@ static int fastrpc_legacy_release(struct inode *inode, struct file *file)
 	bool has_mappings;
 	int err = 0;
 
+	fastrpc_context_drop_saved(fl);
 	if (fl->dsp_initialized || fl->init_mem)
 		err = fastrpc_release_current_dsp_process(fl);
 	if (fl->pm_source)
