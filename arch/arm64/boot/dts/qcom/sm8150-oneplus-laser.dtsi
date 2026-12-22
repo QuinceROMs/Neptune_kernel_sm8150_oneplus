@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/* Rear laser of the 7 Pro and 7T Pro, on a bus of the camera CCI. */
+
+&cam_cci1 {
+	i2c-bus@0 {
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		proximity@29 {
+			compatible = "st,stmvl53l1";
+			reg = <0x29>;
+
+			vdd-supply = <&vreg_l1c_1p8>;
+			reset-gpios = <&pm8150_gpios 4 GPIO_ACTIVE_LOW>;
+			enable-gpios = <&tlmm 26 GPIO_ACTIVE_HIGH>;
+			interrupts-extended = <&pm8150b_gpios 10 IRQ_TYPE_EDGE_FALLING>;
+
+			pinctrl-0 = <&laser_xshut>, <&laser_enable>, <&laser_irq>;
+			pinctrl-names = "default";
+		};
+	};
+};

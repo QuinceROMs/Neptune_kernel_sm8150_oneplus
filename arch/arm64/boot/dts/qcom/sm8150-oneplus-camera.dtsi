@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/* Camera wiring shared by the whole OnePlus 7 and 7T family. */
+
+#include "sm8150-spectra.dtsi"
+
+&cam_cci0 {
+	qcom,cam-res-mgr {
+		compatible = "qcom,cam-res-mgr";
+		pinctrl-names = "cam_res_mgr_default", "cam_res_mgr_suspend";
+		pinctrl-0 = <&cam_mclk0_active>, <&cam_mclk1_active>;
+		pinctrl-1 = <&cam_mclk0_suspend>, <&cam_mclk1_suspend>;
+	};
+};
+
+&pm8150l_gpios {
+	cam_front_vana_active: cam-front-vana-active-state {
+		pins = "gpio12";
+		function = "normal";
+		power-source = <0>;
+		input-disable;
+		output-low;
+	};
+
+	cam_front_vana_suspend: cam-front-vana-suspend-state {
+		pins = "gpio12";
+		function = "normal";
+		power-source = <0>;
+		input-disable;
+		bias-pull-down;
+	};
+};
+
+&tlmm {
+	cam_front_reset_active: cam-front-reset-active-state {
+		pins = "gpio12";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_front_reset_suspend: cam-front-reset-suspend-state {
+		pins = "gpio12";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_mclk0_active: cam-mclk0-active-state {
+		pins = "gpio13";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_mclk0_suspend: cam-mclk0-suspend-state {
+		pins = "gpio13";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_mclk1_active: cam-mclk1-active-state {
+		pins = "gpio14";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_mclk1_suspend: cam-mclk1-suspend-state {
+		pins = "gpio14";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_mclk2_active: cam-mclk2-active-state {
+		pins = "gpio15";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_mclk2_suspend: cam-mclk2-suspend-state {
+		pins = "gpio15";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_rear0_reset_active: cam-rear0-reset-active-state {
+		pins = "gpio30";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_reset_suspend: cam-rear0-reset-suspend-state {
+		pins = "gpio30";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_vana_active: cam-rear0-vana-active-state {
+		pins = "gpio11";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_vana_suspend: cam-rear0-vana-suspend-state {
+		pins = "gpio11";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_rear0_vana2_active: cam-rear0-vana2-active-state {
+		pins = "gpio29";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear0_vana2_suspend: cam-rear0-vana2-suspend-state {
+		pins = "gpio29";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_rear1_reset_active: cam-rear1-reset-active-state {
+		pins = "gpio28";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear1_reset_suspend: cam-rear1-reset-suspend-state {
+		pins = "gpio28";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear1_vana_active: cam-rear1-vana-active-state {
+		pins = "gpio148";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_rear1_vana_suspend: cam-rear1-vana-suspend-state {
+		pins = "gpio148";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};

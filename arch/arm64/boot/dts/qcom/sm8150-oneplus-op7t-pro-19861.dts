@@ -3,6 +3,7 @@
 /dts-v1/;
 
 #include "sm8150-oneplus-7t-series.dtsi"
+#include "sm8150-oneplus-laser.dtsi"
 
 / {
 	model = "OnePlus 7T Pro 5G McLaren";

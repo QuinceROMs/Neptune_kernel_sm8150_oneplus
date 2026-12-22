@@ -1,0 +1,1160 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/*
+ * SM8150 v2 camera subsystem as the CamX HAL expects it: the sub-devices, their
+ * names, clock levels and IOVA layout are part of its ABI.
+ */
+
+#include <dt-bindings/clock/qcom,gcc-sm8150.h>
+#include <dt-bindings/clock/qcom,sm8150-camcc.h>
+#include <dt-bindings/interconnect/qcom,sm8150.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/power/qcom,rpmhpd.h>
+
+/ {
+	/* Keep the DMA API inside the "io" region of every context bank. */
+	reserved-memory {
+		cam_ife_iova: cam-ife-iova {
+			iommu-addresses = <&cam_smmu_ife 0 0 0 0x07400000>,
+					  <&cam_smmu_ife 0 0xe0000000 0 0x20000000>;
+		};
+
+		cam_jpeg_iova: cam-jpeg-iova {
+			iommu-addresses = <&cam_smmu_jpeg 0 0 0 0x07400000>,
+					  <&cam_smmu_jpeg 0 0xe0000000 0 0x20000000>;
+		};
+
+		cam_cdm_iova: cam-cdm-iova {
+			iommu-addresses = <&cam_smmu_cdm 0 0 0 0x07400000>,
+					  <&cam_smmu_cdm 0 0xe0000000 0 0x20000000>;
+		};
+
+		cam_fd_iova: cam-fd-iova {
+			iommu-addresses = <&cam_smmu_fd 0 0 0 0x07400000>,
+					  <&cam_smmu_fd 0 0xe0000000 0 0x20000000>;
+		};
+
+		cam_icp_iova: cam-icp-iova {
+			iommu-addresses = <&cam_smmu_icp 0 0 0 0x13e00000>,
+					  <&cam_smmu_icp 0 0xdff00000 0 0x20100000>;
+		};
+
+		cam_lrme_iova: cam-lrme-iova {
+			iommu-addresses = <&cam_smmu_lrme 0 0 0 0x0d800000>,
+					  <&cam_smmu_lrme 0 0xe0000000 0 0x20000000>;
+		};
+	};
+};
+
+&soc {
+	spectra: camera-subsystem {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		cam_titan_top: qcom,cam-titan-top {
+			compatible = "qcom,spectra-gdsc";
+			power-domains = <&camcc TITAN_TOP_GDSC>;
+		};
+
+		cam_bps_core: qcom,cam-bps-core {
+			compatible = "qcom,spectra-gdsc";
+			power-domains = <&camcc BPS_GDSC>;
+		};
+
+		cam_ipe0_core: qcom,cam-ipe0-core {
+			compatible = "qcom,spectra-gdsc";
+			power-domains = <&camcc IPE_0_GDSC>;
+		};
+
+		cam_ipe1_core: qcom,cam-ipe1-core {
+			compatible = "qcom,spectra-gdsc";
+			power-domains = <&camcc IPE_1_GDSC>;
+		};
+
+		cam_ife0_core: qcom,cam-ife0-core {
+			compatible = "qcom,spectra-gdsc";
+			power-domains = <&camcc IFE_0_GDSC>;
+		};
+
+		cam_ife1_core: qcom,cam-ife1-core {
+			compatible = "qcom,spectra-gdsc";
+			power-domains = <&camcc IFE_1_GDSC>;
+		};
+
+		qcom,cam-req-mgr {
+			compatible = "qcom,cam-req-mgr";
+		};
+
+		qcom,cam_smmu {
+			compatible = "qcom,msm-cam-smmu";
+			#address-cells = <2>;
+			#size-cells = <2>;
+			ranges;
+
+			cam_smmu_ife: msm_cam_smmu_ife {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x840 0x620>;
+				label = "ife";
+				memory-region = <&cam_ife_iova>;
+
+				iova-mem-map {
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0xd8c00000>;
+						iova-region-id = <3>;
+					};
+				};
+			};
+
+			cam_smmu_jpeg: msm_cam_smmu_jpeg {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x2180 0x20>;
+				label = "jpeg";
+				memory-region = <&cam_jpeg_iova>;
+
+				iova-mem-map {
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0xd8c00000>;
+						iova-region-id = <3>;
+					};
+				};
+			};
+
+			msm_cam_icp_fw {
+				compatible = "qcom,msm-cam-smmu-fw-dev";
+				label = "icp";
+				memory-region = <&camera_mem>;
+			};
+
+			cam_smmu_icp: msm_cam_smmu_icp {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x2222 0x0>,
+					 <&apps_smmu 0x2080 0x20>,
+					 <&apps_smmu 0x2100 0x20>,
+					 <&apps_smmu 0x20c0 0x0>,
+					 <&apps_smmu 0x2140 0x0>;
+				label = "icp";
+				memory-region = <&cam_icp_iova>;
+
+				iova-mem-map {
+					iova-mem-region-firmware {
+						iova-region-name = "firmware";
+						iova-region-start = <0x0>;
+						iova-region-len = <0x500000>;
+						iova-region-id = <0>;
+					};
+
+					iova-mem-region-shared {
+						iova-region-name = "shared";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0xc800000>;
+						iova-region-id = <1>;
+					};
+
+					iova-mem-region-secondary-heap {
+						iova-region-name = "secheap";
+						iova-region-start = <0x13c00000>;
+						iova-region-len = <0x100000>;
+						iova-region-id = <4>;
+					};
+
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0x13e00000>;
+						iova-region-len = <0xcc100000>;
+						iova-region-id = <3>;
+					};
+
+					iova-mem-qdss-region {
+						iova-region-name = "qdss";
+						iova-region-start = <0x13d00000>;
+						iova-region-len = <0x100000>;
+						iova-region-id = <5>;
+						qdss-phy-addr = <0x16790000>;
+					};
+				};
+			};
+
+			cam_smmu_cdm: msm_cam_smmu_cpas_cdm {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x2000 0x0>;
+				label = "cpas-cdm0";
+				memory-region = <&cam_cdm_iova>;
+
+				iova-mem-map {
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0xd8c00000>;
+						iova-region-id = <3>;
+					};
+				};
+			};
+
+			msm_cam_smmu_secure {
+				compatible = "qcom,msm-cam-smmu-cb";
+				label = "cam-secure";
+				qcom,secure-cb;
+			};
+
+			cam_smmu_fd: msm_cam_smmu_fd {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x21c0 0x20>;
+				label = "fd";
+				memory-region = <&cam_fd_iova>;
+
+				iova-mem-map {
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0xd8c00000>;
+						iova-region-id = <3>;
+					};
+				};
+			};
+
+			cam_smmu_lrme: msm_cam_smmu_lrme {
+				compatible = "qcom,msm-cam-smmu-cb";
+				iommus = <&apps_smmu 0x20e0 0x0>,
+					 <&apps_smmu 0x2160 0x0>;
+				label = "lrme";
+				memory-region = <&cam_lrme_iova>;
+
+				iova-mem-map {
+					iova-mem-region-shared {
+						iova-region-name = "shared";
+						iova-region-start = <0x7400000>;
+						iova-region-len = <0x6400000>;
+						iova-region-id = <1>;
+					};
+
+					iova-mem-region-io {
+						iova-region-name = "io";
+						iova-region-start = <0xd800000>;
+						iova-region-len = <0xd2800000>;
+						iova-region-id = <3>;
+					};
+				};
+			};
+		};
+
+		qcom,cam-cpas@ac40000 {
+			cell-index = <0>;
+			compatible = "qcom,cam-cpas";
+			label = "cpas";
+			arch-compat = "cpas_top";
+			reg-names = "cam_cpas_top", "cam_camnoc";
+			reg = <0 0x0ac40000 0 0x1000>,
+			      <0 0x0ac42000 0 0x5000>;
+			reg-cam-base = <0x40000 0x42000>;
+			interrupt-names = "cpas_camnoc";
+			interrupts = <GIC_SPI 459 IRQ_TYPE_EDGE_RISING>;
+			camnoc-axi-min-ib-bw = <3000000000>;
+			regulator-names = "camss-vdd";
+			camss-vdd-supply = <&cam_titan_top>;
+			clock-names = "gcc_ahb_clk", "gcc_axi_hf_clk",
+				      "gcc_axi_sf_clk",
+				      "slow_ahb_clk_src",
+				      "cpas_ahb_clk",
+				      "camnoc_axi_clk_src",
+				      "camnoc_axi_clk";
+			clocks = <&gcc GCC_CAMERA_AHB_CLK>,
+				 <&gcc GCC_CAMERA_HF_AXI_CLK>,
+				 <&gcc GCC_CAMERA_SF_AXI_CLK>,
+				 <&camcc CAM_CC_SLOW_AHB_CLK_SRC>,
+				 <&camcc CAM_CC_CPAS_AHB_CLK>,
+				 <&camcc CAM_CC_CAMNOC_AXI_CLK_SRC>,
+				 <&camcc CAM_CC_CAMNOC_AXI_CLK>;
+			src-clock-name = "camnoc_axi_clk_src";
+			clock-rates = <0 0 0 0 0 0 0
+				      0 0 0 19200000 0 19200000 0
+				      0 0 0 80000000 0 150000000 0
+				      0 0 0 80000000 0 266670000 0
+				      0 0 0 80000000 0 320000000 0
+				      0 0 0 80000000 0 400000000 0
+				      0 0 0 80000000 0 480000000 0>;
+			clock-cntl-level = "suspend", "minsvs",
+					   "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <0
+					 RPMH_REGULATOR_LEVEL_MIN_SVS
+					 RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_TURBO>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			control-camnoc-axi-clk;
+			camnoc-bus-width = <32>;
+			camnoc-axi-clk-bw-margin-perc = <20>;
+			client-id-based;
+			client-names = "csiphy0", "csiphy1", "csiphy2",
+				       "csiphy3", "cci0", "cci1",
+				       "csid0", "csid1", "csid2",
+				       "csid3", "ife0", "ife1", "ife2",
+				       "ife3", "ipe0", "ipe1",
+				       "cam-cdm-intf0", "cpas-cdm0",
+				       "bps0", "icp0", "jpeg-dma0",
+				       "jpeg-enc0", "fd0", "lrmecpas0";
+			client-axi-port-names = "cam_hf_1", "cam_hf_2",
+						"cam_hf_1", "cam_hf_2",
+						"cam_sf_1", "cam_sf_1",
+						"cam_hf_1", "cam_hf_2",
+						"cam_hf_1", "cam_hf_2",
+						"cam_hf_1", "cam_hf_2",
+						"cam_hf_1", "cam_hf_2",
+						"cam_sf_1", "cam_sf_1",
+						"cam_sf_1", "cam_sf_1",
+						"cam_sf_1", "cam_sf_1",
+						"cam_sf_1", "cam_sf_1",
+						"cam_sf_1", "cam_sf_1";
+			client-bus-camnoc-based;
+			interconnects = <&gem_noc MASTER_AMPSS_M0 0 &config_noc SLAVE_CAMERA_CFG 0>,
+					<&mmss_noc MASTER_CAMNOC_HF0 0 &mc_virt SLAVE_EBI_CH0 0>,
+					<&camnoc_virt MASTER_CAMNOC_HF0_UNCOMP 0
+					 &camnoc_virt SLAVE_CAMNOC_UNCOMP 0>,
+					<&mmss_noc MASTER_CAMNOC_HF1 0 &mc_virt SLAVE_EBI_CH0 0>,
+					<&camnoc_virt MASTER_CAMNOC_HF1_UNCOMP 0
+					 &camnoc_virt SLAVE_CAMNOC_UNCOMP 0>,
+					<&mmss_noc MASTER_CAMNOC_SF 0 &mc_virt SLAVE_EBI_CH0 0>,
+					<&camnoc_virt MASTER_CAMNOC_SF_UNCOMP 0
+					 &camnoc_virt SLAVE_CAMNOC_UNCOMP 0>;
+			interconnect-names = "cam_ahb",
+					     "cam_hf_1_mnoc",
+					     "cam_hf_1_camnoc",
+					     "cam_hf_2_mnoc",
+					     "cam_hf_2_camnoc",
+					     "cam_sf_1_mnoc",
+					     "cam_sf_1_camnoc";
+			cam-ahb-ib-kbps = <0 76800 76800 150000 150000 300000 300000 300000>;
+
+			qcom,axi-port-list {
+				qcom,axi-port1 {
+					qcom,axi-port-name = "cam_hf_1";
+					ib-bw-voting-needed;
+				};
+
+				qcom,axi-port2 {
+					qcom,axi-port-name = "cam_hf_2";
+					ib-bw-voting-needed;
+				};
+
+				qcom,axi-port3 {
+					qcom,axi-port-name = "cam_sf_1";
+				};
+			};
+		};
+
+		qcom,cam-cdm-intf {
+			compatible = "qcom,cam-cdm-intf";
+			cell-index = <0>;
+			label = "cam-cdm-intf";
+			num-hw-cdm = <1>;
+			cdm-client-names = "vfe", "jpegdma", "jpegenc",
+					   "fd", "lrmecdm";
+		};
+
+		qcom,cpas-cdm0@ac48000 {
+			cell-index = <0>;
+			compatible = "qcom,cam170-cpas-cdm0";
+			label = "cpas-cdm";
+			reg = <0 0x0ac48000 0 0x1000>;
+			reg-names = "cpas-cdm";
+			reg-cam-base = <0x48000>;
+			interrupts = <GIC_SPI 461 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "cpas-cdm";
+			regulator-names = "camss";
+			camss-supply = <&cam_titan_top>;
+			clock-names = "cam_cc_cpas_slow_ahb_clk",
+				      "cam_cc_cpas_ahb_clk";
+			clocks = <&camcc CAM_CC_SLOW_AHB_CLK_SRC>,
+				 <&camcc CAM_CC_CPAS_AHB_CLK>;
+			clock-rates = <0 0>;
+			clock-cntl-level = "svs";
+			cdm-client-names = "ife";
+		};
+
+		cam_cci0: qcom,cci@ac4a000 {
+			cell-index = <0>;
+			compatible = "qcom,cci";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			reg = <0 0x0ac4a000 0 0x1000>;
+			reg-names = "cci";
+			reg-cam-base = <0x4a000>;
+			interrupt-names = "cci";
+			interrupts = <GIC_SPI 460 IRQ_TYPE_EDGE_RISING>;
+			gdscr-supply = <&cam_titan_top>;
+			regulator-names = "gdscr";
+			clocks = <&camcc CAM_CC_CCI_0_CLK_SRC>,
+				 <&camcc CAM_CC_CCI_0_CLK>;
+			clock-names = "cci_0_clk_src", "cci_0_clk";
+			src-clock-name = "cci_0_clk_src";
+			clock-cntl-level = "lowsvs";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <37500000 0>;
+			pinctrl-names = "cam_default", "cam_suspend";
+			pinctrl-0 = <&cci0_default>;
+			pinctrl-1 = <&cci0_sleep>;
+
+			qcom,i2c_standard_mode {
+				hw-thigh = <201>;
+				hw-tlow = <174>;
+				hw-tsu-sto = <204>;
+				hw-tsu-sta = <231>;
+				hw-thd-dat = <22>;
+				hw-thd-sta = <162>;
+				hw-tbuf = <227>;
+				hw-scl-stretch-en = <0>;
+				hw-trdhld = <6>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+
+			qcom,i2c_fast_mode {
+				hw-thigh = <38>;
+				hw-tlow = <56>;
+				hw-tsu-sto = <40>;
+				hw-tsu-sta = <40>;
+				hw-thd-dat = <22>;
+				hw-thd-sta = <35>;
+				hw-tbuf = <62>;
+				hw-scl-stretch-en = <0>;
+				hw-trdhld = <6>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+
+			qcom,i2c_custom_mode {
+				hw-thigh = <38>;
+				hw-tlow = <56>;
+				hw-tsu-sto = <40>;
+				hw-tsu-sta = <40>;
+				hw-thd-dat = <22>;
+				hw-thd-sta = <35>;
+				hw-tbuf = <62>;
+				hw-scl-stretch-en = <1>;
+				hw-trdhld = <6>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+
+			qcom,i2c_fast_plus_mode {
+				hw-thigh = <16>;
+				hw-tlow = <22>;
+				hw-tsu-sto = <17>;
+				hw-tsu-sta = <18>;
+				hw-thd-dat = <16>;
+				hw-thd-sta = <15>;
+				hw-tbuf = <24>;
+				hw-scl-stretch-en = <0>;
+				hw-trdhld = <3>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+		};
+
+		cam_cci1: qcom,cci@ac4b000 {
+			cell-index = <1>;
+			compatible = "qcom,cci";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			reg = <0 0x0ac4b000 0 0x1000>;
+			reg-names = "cci";
+			reg-cam-base = <0x4b000>;
+			interrupt-names = "cci";
+			interrupts = <GIC_SPI 271 IRQ_TYPE_EDGE_RISING>;
+			gdscr-supply = <&cam_titan_top>;
+			regulator-names = "gdscr";
+			clocks = <&camcc CAM_CC_CCI_1_CLK_SRC>,
+				 <&camcc CAM_CC_CCI_1_CLK>;
+			clock-names = "cci_1_clk_src", "cci_1_clk";
+			src-clock-name = "cci_1_clk_src";
+			clock-cntl-level = "lowsvs";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <37500000 0>;
+			pinctrl-names = "cam_default", "cam_suspend";
+			pinctrl-0 = <&cci1_default>;
+			pinctrl-1 = <&cci1_sleep>;
+
+			qcom,i2c_standard_mode {
+				hw-thigh = <201>;
+				hw-tlow = <174>;
+				hw-tsu-sto = <204>;
+				hw-tsu-sta = <231>;
+				hw-thd-dat = <22>;
+				hw-thd-sta = <162>;
+				hw-tbuf = <227>;
+				hw-scl-stretch-en = <0>;
+				hw-trdhld = <6>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+
+			qcom,i2c_fast_mode {
+				hw-thigh = <38>;
+				hw-tlow = <56>;
+				hw-tsu-sto = <40>;
+				hw-tsu-sta = <40>;
+				hw-thd-dat = <22>;
+				hw-thd-sta = <35>;
+				hw-tbuf = <62>;
+				hw-scl-stretch-en = <0>;
+				hw-trdhld = <6>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+
+			qcom,i2c_custom_mode {
+				hw-thigh = <38>;
+				hw-tlow = <56>;
+				hw-tsu-sto = <40>;
+				hw-tsu-sta = <40>;
+				hw-thd-dat = <22>;
+				hw-thd-sta = <35>;
+				hw-tbuf = <62>;
+				hw-scl-stretch-en = <1>;
+				hw-trdhld = <6>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+
+			qcom,i2c_fast_plus_mode {
+				hw-thigh = <16>;
+				hw-tlow = <22>;
+				hw-tsu-sto = <17>;
+				hw-tsu-sta = <18>;
+				hw-thd-dat = <16>;
+				hw-thd-sta = <15>;
+				hw-tbuf = <24>;
+				hw-scl-stretch-en = <0>;
+				hw-trdhld = <3>;
+				hw-tsp = <3>;
+				cci-clk-src = <37500000>;
+			};
+		};
+
+		qcom,csiphy@ac65000 {
+			cell-index = <0>;
+			compatible = "qcom,csiphy-v1.1", "qcom,csiphy";
+			reg = <0 0x0ac65000 0 0x1000>;
+			reg-names = "csiphy";
+			reg-cam-base = <0x65000>;
+			interrupts = <GIC_SPI 477 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "csiphy";
+			gdscr-supply = <&cam_titan_top>;
+			regulator-names = "gdscr";
+			clocks = <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_CSIPHY0_CLK>,
+				 <&camcc CAM_CC_CSI0PHYTIMER_CLK_SRC>,
+				 <&camcc CAM_CC_CSI0PHYTIMER_CLK>;
+			clock-names = "cphy_rx_clk_src", "csiphy0_clk",
+				      "csi0phytimer_clk_src",
+				      "csi0phytimer_clk";
+			src-clock-name = "csi0phytimer_clk_src";
+			clock-cntl-level = "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <400000000 0 300000000 0>;
+		};
+
+		qcom,csiphy@ac66000 {
+			cell-index = <1>;
+			compatible = "qcom,csiphy-v1.1", "qcom,csiphy";
+			reg = <0 0x0ac66000 0 0x1000>;
+			reg-names = "csiphy";
+			reg-cam-base = <0x66000>;
+			interrupts = <GIC_SPI 478 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "csiphy";
+			gdscr-supply = <&cam_titan_top>;
+			regulator-names = "gdscr";
+			clocks = <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_CSIPHY1_CLK>,
+				 <&camcc CAM_CC_CSI1PHYTIMER_CLK_SRC>,
+				 <&camcc CAM_CC_CSI1PHYTIMER_CLK>;
+			clock-names = "cphy_rx_clk_src", "csiphy1_clk",
+				      "csi1phytimer_clk_src",
+				      "csi1phytimer_clk";
+			src-clock-name = "csi1phytimer_clk_src";
+			clock-cntl-level = "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <400000000 0 300000000 0>;
+		};
+
+		qcom,csiphy@ac67000 {
+			cell-index = <2>;
+			compatible = "qcom,csiphy-v1.1", "qcom,csiphy";
+			reg = <0 0x0ac67000 0 0x1000>;
+			reg-names = "csiphy";
+			reg-cam-base = <0x67000>;
+			interrupts = <GIC_SPI 479 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "csiphy";
+			gdscr-supply = <&cam_titan_top>;
+			regulator-names = "gdscr";
+			clocks = <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_CSIPHY2_CLK>,
+				 <&camcc CAM_CC_CSI2PHYTIMER_CLK_SRC>,
+				 <&camcc CAM_CC_CSI2PHYTIMER_CLK>;
+			clock-names = "cphy_rx_clk_src", "csiphy2_clk",
+				      "csi2phytimer_clk_src",
+				      "csi2phytimer_clk";
+			src-clock-name = "csi2phytimer_clk_src";
+			clock-cntl-level = "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <400000000 0 300000000 0>;
+		};
+
+		qcom,csiphy@ac68000 {
+			cell-index = <3>;
+			compatible = "qcom,csiphy-v1.1", "qcom,csiphy";
+			reg = <0 0x0ac68000 0 0x1000>;
+			reg-names = "csiphy";
+			reg-cam-base = <0x68000>;
+			interrupts = <GIC_SPI 448 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "csiphy";
+			gdscr-supply = <&cam_titan_top>;
+			regulator-names = "gdscr";
+			clocks = <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_CSIPHY3_CLK>,
+				 <&camcc CAM_CC_CSI3PHYTIMER_CLK_SRC>,
+				 <&camcc CAM_CC_CSI3PHYTIMER_CLK>;
+			clock-names = "cphy_rx_clk_src", "csiphy3_clk",
+				      "csi3phytimer_clk_src",
+				      "csi3phytimer_clk";
+			src-clock-name = "csi3phytimer_clk_src";
+			clock-cntl-level = "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <400000000 0 300000000 0>;
+		};
+
+		qcom,cam-isp {
+			compatible = "qcom,cam-isp";
+			arch-compat = "ife";
+		};
+
+		qcom,vfe0@acaf000 {
+			cell-index = <0>;
+			compatible = "qcom,vfe175";
+			reg-names = "ife", "cam_camnoc";
+			reg = <0 0x0acaf000 0 0x4000>,
+			      <0 0x0ac42000 0 0x5000>;
+			reg-cam-base = <0xaf000 0x42000>;
+			interrupt-names = "ife";
+			interrupts = <GIC_SPI 465 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss", "ife0";
+			camss-supply = <&cam_titan_top>;
+			ife0-supply = <&cam_ife0_core>;
+			clock-names = "ife_clk_src", "ife_clk",
+				      "ife_axi_clk";
+			clocks = <&camcc CAM_CC_IFE_0_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_0_CLK>,
+				 <&camcc CAM_CC_IFE_0_AXI_CLK>;
+			clock-rates = <400000000 0 0
+				      558000000 0 0
+				      637000000 0 0
+				      847000000 0 0
+				      950000000 0 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_TURBO>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_clk_src";
+			clock-names-option = "ife_dsp_clk";
+			clocks-option = <&camcc CAM_CC_IFE_0_DSP_CLK>;
+			clock-rates-option = <760000000>;
+		};
+
+		qcom,csid0@acb3000 {
+			cell-index = <0>;
+			compatible = "qcom,csid175";
+			reg-names = "csid";
+			reg = <0 0x0acb3000 0 0x1000>;
+			reg-cam-base = <0xb3000>;
+			interrupt-names = "csid";
+			interrupts = <GIC_SPI 464 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss", "ife0";
+			camss-supply = <&cam_titan_top>;
+			ife0-supply = <&cam_ife0_core>;
+			clock-names = "ife_csid_clk_src",
+				      "ife_csid_clk", "cphy_rx_clk_src",
+				      "ife_cphy_rx_clk", "ife_clk_src",
+				      "ife_clk", "ife_axi_clk";
+			clocks = <&camcc CAM_CC_IFE_0_CSID_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_0_CSID_CLK>,
+				 <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_0_CPHY_RX_CLK>,
+				 <&camcc CAM_CC_IFE_0_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_0_CLK>,
+				 <&camcc CAM_CC_IFE_0_AXI_CLK>;
+			clock-rates = <400000000 0 0 0 400000000 0 0
+				      400000000 0 0 0 558000000 0 0
+				      480000000 0 0 0 637000000 0 0
+				      600000000 0 0 0 847000000 0 0
+				      600000000 0 0 0 950000000 0 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_TURBO>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_csid_clk_src";
+		};
+
+		qcom,vfe1@acb6000 {
+			cell-index = <1>;
+			compatible = "qcom,vfe175";
+			reg-names = "ife", "cam_camnoc";
+			reg = <0 0x0acb6000 0 0x4000>,
+			      <0 0x0ac42000 0 0x5000>;
+			reg-cam-base = <0xb6000 0x42000>;
+			interrupt-names = "ife";
+			interrupts = <GIC_SPI 467 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss", "ife1";
+			camss-supply = <&cam_titan_top>;
+			ife1-supply = <&cam_ife1_core>;
+			clock-names = "ife_clk_src", "ife_clk",
+				      "ife_axi_clk";
+			clocks = <&camcc CAM_CC_IFE_1_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_1_CLK>,
+				 <&camcc CAM_CC_IFE_1_AXI_CLK>;
+			clock-rates = <400000000 0 0
+				      558000000 0 0
+				      637000000 0 0
+				      847000000 0 0
+				      950000000 0 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_TURBO>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_clk_src";
+			clock-names-option = "ife_dsp_clk";
+			clocks-option = <&camcc CAM_CC_IFE_1_DSP_CLK>;
+			clock-rates-option = <760000000>;
+		};
+
+		qcom,csid1@acba000 {
+			cell-index = <1>;
+			compatible = "qcom,csid175";
+			reg-names = "csid";
+			reg = <0 0x0acba000 0 0x1000>;
+			reg-cam-base = <0xba000>;
+			interrupt-names = "csid";
+			interrupts = <GIC_SPI 466 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss", "ife1";
+			camss-supply = <&cam_titan_top>;
+			ife1-supply = <&cam_ife1_core>;
+			clock-names = "ife_csid_clk_src",
+				      "ife_csid_clk", "cphy_rx_clk_src",
+				      "ife_cphy_rx_clk", "ife_clk_src",
+				      "ife_clk", "ife_axi_clk";
+			clocks = <&camcc CAM_CC_IFE_1_CSID_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_1_CSID_CLK>,
+				 <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_1_CPHY_RX_CLK>,
+				 <&camcc CAM_CC_IFE_1_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_1_CLK>,
+				 <&camcc CAM_CC_IFE_1_AXI_CLK>;
+			clock-rates = <400000000 0 0 0 400000000 0 0
+				      400000000 0 0 0 558000000 0 0
+				      480000000 0 0 0 637000000 0 0
+				      600000000 0 0 0 847000000 0 0
+				      600000000 0 0 0 950000000 0 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_TURBO>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_csid_clk_src";
+		};
+
+		qcom,vfe-lite0@acc4000 {
+			cell-index = <2>;
+			compatible = "qcom,vfe-lite175";
+			reg-names = "ife-lite";
+			reg = <0 0x0acc4000 0 0x4000>;
+			reg-cam-base = <0xc4000>;
+			interrupt-names = "ife-lite";
+			interrupts = <GIC_SPI 469 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss";
+			camss-supply = <&cam_titan_top>;
+			clock-names = "ife_clk_src", "ife_clk";
+			clocks = <&camcc CAM_CC_IFE_LITE_0_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_0_CLK>;
+			clock-rates = <320000000 0
+				      400000000 0
+				      480000000 0
+				      600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_clk_src";
+		};
+
+		qcom,csid-lite0@acc8000 {
+			cell-index = <2>;
+			compatible = "qcom,csid-lite175";
+			reg-names = "csid-lite";
+			reg = <0 0x0acc8000 0 0x1000>;
+			reg-cam-base = <0xc8000>;
+			interrupt-names = "csid-lite";
+			interrupts = <GIC_SPI 468 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss";
+			camss-supply = <&cam_titan_top>;
+			clock-names = "ife_csid_clk_src",
+				      "ife_csid_clk", "cphy_rx_clk_src",
+				      "ife_cphy_rx_clk", "ife_clk_src",
+				      "ife_clk";
+			clocks = <&camcc CAM_CC_IFE_LITE_0_CSID_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_0_CSID_CLK>,
+				 <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_0_CPHY_RX_CLK>,
+				 <&camcc CAM_CC_IFE_LITE_0_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_0_CLK>;
+			clock-rates = <400000000 0 0 0 320000000 0
+				      400000000 0 0 0 400000000 0
+				      480000000 0 0 0 480000000 0
+				      600000000 0 0 0 600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_csid_clk_src";
+		};
+
+		qcom,vfe-lite1@accb000 {
+			cell-index = <3>;
+			compatible = "qcom,vfe-lite175";
+			reg-names = "ife-lite";
+			reg = <0 0x0accb000 0 0x4000>;
+			reg-cam-base = <0xcb000>;
+			interrupt-names = "ife-lite";
+			interrupts = <GIC_SPI 360 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss";
+			camss-supply = <&cam_titan_top>;
+			clock-names = "ife_clk_src", "ife_clk";
+			clocks = <&camcc CAM_CC_IFE_LITE_1_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_1_CLK>;
+			clock-rates = <320000000 0
+				      400000000 0
+				      480000000 0
+				      600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_clk_src";
+		};
+
+		qcom,csid-lite1@accf000 {
+			cell-index = <3>;
+			compatible = "qcom,csid-lite175";
+			reg-names = "csid-lite";
+			reg = <0 0x0accf000 0 0x1000>;
+			reg-cam-base = <0xcf000>;
+			interrupt-names = "csid-lite";
+			interrupts = <GIC_SPI 359 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss";
+			camss-supply = <&cam_titan_top>;
+			clock-names = "ife_csid_clk_src",
+				      "ife_csid_clk", "cphy_rx_clk_src",
+				      "ife_cphy_rx_clk", "ife_clk_src",
+				      "ife_clk";
+			clocks = <&camcc CAM_CC_IFE_LITE_1_CSID_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_1_CSID_CLK>,
+				 <&camcc CAM_CC_CPHY_RX_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_1_CPHY_RX_CLK>,
+				 <&camcc CAM_CC_IFE_LITE_1_CLK_SRC>,
+				 <&camcc CAM_CC_IFE_LITE_1_CLK>;
+			clock-rates = <400000000 0 0 0 320000000 0
+				      400000000 0 0 0 400000000 0
+				      480000000 0 0 0 480000000 0
+				      600000000 0 0 0 600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "ife_csid_clk_src";
+		};
+
+		qcom,cam-icp {
+			compatible = "qcom,cam-icp";
+			compat-hw-name = "qcom,a5", "qcom,ipe0",
+					 "qcom,ipe1", "qcom,bps";
+			num-a5 = <1>;
+			num-ipe = <2>;
+			num-bps = <1>;
+			icp_pc_en;
+		};
+
+		qcom,a5@ac00000 {
+			cell-index = <0>;
+			compatible = "qcom,cam-a5";
+			reg = <0 0x0ac00000 0 0x6000>,
+			      <0 0x0ac10000 0 0x8000>,
+			      <0 0x0ac18000 0 0x3000>;
+			reg-names = "a5_qgic", "a5_sierra", "a5_csr";
+			reg-cam-base = <0x0 0x10000 0x18000>;
+			interrupts = <GIC_SPI 463 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "a5";
+			regulator-names = "camss-vdd";
+			camss-vdd-supply = <&cam_titan_top>;
+			clock-names = "soc_fast_ahb", "icp_ahb_clk",
+				      "icp_clk_src", "icp_clk";
+			clocks = <&camcc CAM_CC_FAST_AHB_CLK_SRC>,
+				 <&camcc CAM_CC_ICP_AHB_CLK>,
+				 <&camcc CAM_CC_ICP_CLK_SRC>,
+				 <&camcc CAM_CC_ICP_CLK>;
+			clock-rates = <200000000 0 400000000 0
+				      400000000 0 600000000 0>;
+			clock-cntl-level = "svs", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			fw_name = "CAMERA_ICP.elf";
+			ubwc-cfg = <0x7b 0x1ef>;
+		};
+
+		qcom,ipe0 {
+			cell-index = <0>;
+			compatible = "qcom,cam-ipe";
+			reg = <0 0x0ac87000 0 0x3000>;
+			reg-names = "ipe0_top";
+			reg-cam-base = <0x87000>;
+			regulator-names = "ipe0-vdd";
+			ipe0-vdd-supply = <&cam_ipe0_core>;
+			clock-names = "ipe_0_ahb_clk", "ipe_0_areg_clk",
+				      "ipe_0_axi_clk", "ipe_0_clk_src",
+				      "ipe_0_clk";
+			src-clock-name = "ipe_0_clk_src";
+			clocks = <&camcc CAM_CC_IPE_0_AHB_CLK>,
+				 <&camcc CAM_CC_IPE_0_AREG_CLK>,
+				 <&camcc CAM_CC_IPE_0_AXI_CLK>,
+				 <&camcc CAM_CC_IPE_0_CLK_SRC>,
+				 <&camcc CAM_CC_IPE_0_CLK>;
+			clock-rates = <0 0 0 300000000 0
+				      0 0 0 475000000 0
+				      0 0 0 520000000 0
+				      0 0 0 600000000 0
+				      0 0 0 600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+		};
+
+		qcom,ipe1 {
+			cell-index = <1>;
+			compatible = "qcom,cam-ipe";
+			reg = <0 0x0ac91000 0 0x3000>;
+			reg-names = "ipe1_top";
+			reg-cam-base = <0x91000>;
+			regulator-names = "ipe1-vdd";
+			ipe1-vdd-supply = <&cam_ipe1_core>;
+			clock-names = "ipe_1_ahb_clk", "ipe_1_areg_clk",
+				      "ipe_1_axi_clk", "ipe_1_clk_src",
+				      "ipe_1_clk";
+			src-clock-name = "ipe_1_clk_src";
+			clocks = <&camcc CAM_CC_IPE_1_AHB_CLK>,
+				 <&camcc CAM_CC_IPE_1_AREG_CLK>,
+				 <&camcc CAM_CC_IPE_1_AXI_CLK>,
+				 <&camcc CAM_CC_IPE_0_CLK_SRC>,
+				 <&camcc CAM_CC_IPE_1_CLK>;
+			clock-rates = <0 0 0 300000000 0
+				      0 0 0 475000000 0
+				      0 0 0 520000000 0
+				      0 0 0 600000000 0
+				      0 0 0 600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+		};
+
+		qcom,bps {
+			cell-index = <0>;
+			compatible = "qcom,cam-bps";
+			reg = <0 0x0ac6f000 0 0x3000>;
+			reg-names = "bps_top";
+			reg-cam-base = <0x6f000>;
+			regulator-names = "bps-vdd";
+			bps-vdd-supply = <&cam_bps_core>;
+			clock-names = "bps_ahb_clk", "bps_areg_clk",
+				      "bps_axi_clk", "bps_clk_src",
+				      "bps_clk";
+			src-clock-name = "bps_clk_src";
+			clocks = <&camcc CAM_CC_BPS_AHB_CLK>,
+				 <&camcc CAM_CC_BPS_AREG_CLK>,
+				 <&camcc CAM_CC_BPS_AXI_CLK>,
+				 <&camcc CAM_CC_BPS_CLK_SRC>,
+				 <&camcc CAM_CC_BPS_CLK>;
+			clock-rates = <0 0 0 200000000 0
+				      0 0 0 400000000 0
+				      0 0 0 480000000 0
+				      0 0 0 600000000 0
+				      0 0 0 600000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "nominal", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+		};
+
+		qcom,cam-jpeg {
+			compatible = "qcom,cam-jpeg";
+			compat-hw-name = "qcom,jpegenc", "qcom,jpegdma";
+			num-jpeg-enc = <1>;
+			num-jpeg-dma = <1>;
+		};
+
+		qcom,jpegenc@ac4e000 {
+			cell-index = <0>;
+			compatible = "qcom,cam_jpeg_enc";
+			reg-names = "jpege_hw";
+			reg = <0 0x0ac4e000 0 0x4000>;
+			reg-cam-base = <0x4e000>;
+			interrupt-names = "jpeg";
+			interrupts = <GIC_SPI 474 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss-vdd";
+			camss-vdd-supply = <&cam_titan_top>;
+			clock-names = "jpegenc_clk_src", "jpegenc_clk";
+			clocks = <&camcc CAM_CC_JPEG_CLK_SRC>,
+				 <&camcc CAM_CC_JPEG_CLK>;
+			clock-rates = <600000000 0>;
+			src-clock-name = "jpegenc_clk_src";
+			clock-cntl-level = "nominal";
+			clock-corners = <RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+		};
+
+		qcom,jpegdma@ac52000 {
+			cell-index = <0>;
+			compatible = "qcom,cam_jpeg_dma";
+			reg-names = "jpegdma_hw";
+			reg = <0 0x0ac52000 0 0x4000>;
+			reg-cam-base = <0x52000>;
+			interrupt-names = "jpegdma";
+			interrupts = <GIC_SPI 475 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss-vdd";
+			camss-vdd-supply = <&cam_titan_top>;
+			clock-names = "jpegdma_clk_src", "jpegdma_clk";
+			clocks = <&camcc CAM_CC_JPEG_CLK_SRC>,
+				 <&camcc CAM_CC_JPEG_CLK>;
+			clock-rates = <600000000 0>;
+			src-clock-name = "jpegdma_clk_src";
+			clock-cntl-level = "nominal";
+			clock-corners = <RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+		};
+
+		qcom,cam-fd {
+			compatible = "qcom,cam-fd";
+			compat-hw-name = "qcom,fd";
+		};
+
+		qcom,fd@ac5a000 {
+			cell-index = <0>;
+			compatible = "qcom,fd501";
+			reg-names = "fd_core", "fd_wrapper";
+			reg = <0 0x0ac5a000 0 0x1000>,
+			      <0 0x0ac5b000 0 0x400>;
+			reg-cam-base = <0x5a000 0x5b000>;
+			interrupt-names = "fd";
+			interrupts = <GIC_SPI 462 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss-vdd";
+			camss-vdd-supply = <&cam_titan_top>;
+			clock-names = "fd_core_clk_src", "fd_core_clk",
+				      "fd_core_uar_clk";
+			clocks = <&camcc CAM_CC_FD_CORE_CLK_SRC>,
+				 <&camcc CAM_CC_FD_CORE_CLK>,
+				 <&camcc CAM_CC_FD_CORE_UAR_CLK>;
+			src-clock-name = "fd_core_clk_src";
+			clock-cntl-level = "svs", "svs_l1", "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			clock-rates = <400000000 0 0
+				      480000000 0 0
+				      600000000 0 0>;
+		};
+
+		qcom,cam-lrme {
+			compatible = "qcom,cam-lrme";
+			arch-compat = "lrme";
+		};
+
+		qcom,lrme@ac6b000 {
+			cell-index = <0>;
+			compatible = "qcom,lrme";
+			reg-names = "lrme";
+			reg = <0 0x0ac6b000 0 0xa00>;
+			reg-cam-base = <0x6b000>;
+			interrupt-names = "lrme";
+			interrupts = <GIC_SPI 476 IRQ_TYPE_EDGE_RISING>;
+			regulator-names = "camss";
+			camss-supply = <&cam_titan_top>;
+			clock-names = "lrme_clk_src", "lrme_clk";
+			clocks = <&camcc CAM_CC_LRME_CLK_SRC>,
+				 <&camcc CAM_CC_LRME_CLK>;
+			clock-rates = <240000000 0
+				      300000000 0
+				      320000000 0
+				      400000000 0>;
+			clock-cntl-level = "lowsvs", "svs", "svs_l1",
+					   "turbo";
+			clock-corners = <RPMH_REGULATOR_LEVEL_LOW_SVS
+					 RPMH_REGULATOR_LEVEL_SVS
+					 RPMH_REGULATOR_LEVEL_SVS_L1
+					 RPMH_REGULATOR_LEVEL_NOM>;
+			power-domains = <&rpmhpd SM8150_MMCX>;
+			src-clock-name = "lrme_clk_src";
+		};
+	};
+};

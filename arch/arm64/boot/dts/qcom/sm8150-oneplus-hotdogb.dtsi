@@ -106,37 +106,35 @@
 	stride = <(1080 * 4)>;
 };
 
-/* The standalone IMX586 stabilizer is wired to CCI1 master 0. */
-&cci0_i2c0 {
-	qcom,fast-plus-addresses = <0x74>;
-	/delete-node/ ois@3a;
+/* The IMX586 stabilizer sits on CCI1 and borrows the front camera MCLK. */
+&cam_ois2 {
+	cci-device = <1>;
+	cci-master = <0>;
+	ois_gyro,id = <3>;
+	master_cci,id = <0>;
 
-	camera@10 {
-		/delete-property/ ois-controller;
-	};
+	cam_clk-supply = <&cam_titan_top>;
+	regulator-names = "cam_vio", "cam_vdig", "cam_vaf", "cam_clk";
+	rgltr-min-voltage = <0 2856000 2800000 0>;
+	rgltr-max-voltage = <0 2856000 2800000 0>;
+	rgltr-load-current = <0 80000 0 0>;
+
+	clocks = <&camcc CAM_CC_MCLK2_CLK>;
+	clock-names = "cam_clk";
+	clock-cntl-level = "turbo";
+	clock-rates = <19200000>;
+
+	pinctrl-names = "cam_default", "cam_suspend";
+	pinctrl-0 = <&cam_mclk2_active>;
+	pinctrl-1 = <&cam_mclk2_suspend>;
 };
 
-&cci0_i2c1 {
-	qcom,fast-plus-addresses = <0x2d 0x51 0x72>;
-	/delete-node/ ois@3e;
+&cam_ois3 {
+	ois_gyro,id = <3>;
 };
 
-&cci1_i2c0 {
-	qcom,fast-plus-addresses = <0x3e 0x54>;
-	/delete-node/ proximity@29;
-
-	hotdogb_ois: ois@3e {
-		compatible = "oneplus,hotdogb-lc898124ep3";
-		reg = <0x3e>;
-
-		vddio-supply = <&vreg_l1c_1p8>;
-		vdda-supply = <&vreg_l5f_2p85>;
-		vddd-supply = <&vreg_l6f_2p85>;
-		nvmem = <&imx586>;
-		nvmem-names = "module";
-	};
-};
-
-&imx586 {
-	ois-controller = <&hotdogb_ois>;
+&cam_sensor1 {
+	eeprom-src = <&cam_eeprom8>;
+	sensor-eeprom-same-cci = <1>;
+	/delete-property/ ois-src;
 };
