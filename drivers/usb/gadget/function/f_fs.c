@@ -346,6 +346,8 @@ static int __ffs_ep0_queue_wait(struct ffs_data *ffs, char *data, size_t len)
 	ret = wait_for_completion_interruptible(&ffs->ep0req_completion);
 	if (ret) {
 		usb_ep_dequeue(ffs->gadget->ep0, req);
+		/* Dequeue can return before the controller gives back the buffer. */
+		wait_for_completion(&ffs->ep0req_completion);
 		return -EINTR;
 	}
 
@@ -2406,9 +2408,14 @@ static int functionfs_bind(struct ffs_data *ffs, struct usb_composite_dev *cdev)
 static void functionfs_unbind(struct ffs_data *ffs)
 {
 	if (!WARN_ON(!ffs->gadget)) {
-		/* dequeue before freeing ep0req */
-		usb_ep_dequeue(ffs->gadget->ep0, ffs->ep0req);
-		mutex_lock(&ffs->mutex);
+		/*
+		 * EP0 I/O holds the mutex until giveback. Only a busy
+		 * owner can need a dequeue to let it release the mutex.
+		 */
+		if (!mutex_trylock(&ffs->mutex)) {
+			usb_ep_dequeue(ffs->gadget->ep0, ffs->ep0req);
+			mutex_lock(&ffs->mutex);
+		}
 		usb_ep_free_request(ffs->gadget->ep0, ffs->ep0req);
 		ffs->ep0req = NULL;
 		ffs->gadget = NULL;
