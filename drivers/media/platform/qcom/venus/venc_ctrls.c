@@ -114,7 +114,6 @@ static int dynamic_bitrate_update(struct venus_inst *inst, u32 bitrate,
 static int venc_set_signal_control(struct venus_inst *inst, u32 id, u32 value)
 {
 	struct hfi_video_signal_metadata *metadata = &inst->controls.enc.msm_signal;
-	struct device *dev = inst->core->dev_enc;
 	struct hfi_video_signal_metadata signal;
 	int ret;
 
@@ -139,13 +138,8 @@ static int venc_set_signal_control(struct venus_inst *inst, u32 id, u32 value)
 	}
 
 	if (inst->state == INST_START) {
-		ret = pm_runtime_resume_and_get(dev);
-		if (ret)
-			return ret;
-
 		ret = hfi_session_set_property(inst, HFI_PROPERTY_PARAM_VENC_VIDEO_SIGNAL_INFO,
 					       &signal);
-		pm_runtime_put_autosuspend(dev);
 		if (ret)
 			return ret;
 	}

@@ -8,6 +8,7 @@
 #include <linux/list.h>
 #include <linux/completion.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/videodev2.h>
 
 #include "core.h"
@@ -502,6 +503,8 @@ EXPORT_SYMBOL_GPL(hfi_session_get_property);
 int hfi_session_set_property(struct venus_inst *inst, u32 ptype, void *pdata)
 {
 	const struct hfi_ops *ops = inst->core->ops;
+	struct device *dev = inst->core->dev;
+	int ret;
 
 	if (test_bit(0, &inst->core->sys_error))
 		return -EIO;
@@ -509,7 +512,15 @@ int hfi_session_set_property(struct venus_inst *inst, u32 ptype, void *pdata)
 	if (inst->state < INST_INIT || inst->state >= INST_STOP)
 		return -EINVAL;
 
-	return ops->session_set_property(inst, ptype, pdata);
+	/* A control can change after the idle core was powered off. */
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
+		return ret;
+
+	ret = ops->session_set_property(inst, ptype, pdata);
+	pm_runtime_put_autosuspend(dev);
+
+	return ret;
 }
 EXPORT_SYMBOL_GPL(hfi_session_set_property);
 
