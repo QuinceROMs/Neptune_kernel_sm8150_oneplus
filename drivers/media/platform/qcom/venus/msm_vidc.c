@@ -149,29 +149,83 @@ int venus_msm_restore_format(struct file *file, void *fh, struct vb2_queue *q,
 }
 EXPORT_SYMBOL_GPL(venus_msm_restore_format);
 
-static int venus_msm_capture_ref(struct venus_inst *inst, unsigned int index,
-				 const struct v4l2_plane *plane)
+static bool venus_msm_referenced(struct vb2_buffer *vb)
 {
-	struct vb2_queue *q = v4l2_m2m_get_dst_vq(inst->m2m_ctx);
+	return vb->planes[0].dbuf &&
+	       READ_ONCE(to_venus_buffer(to_vb2_v4l2_buffer(vb))->flags) &
+	       HFI_BUFFERFLAG_READONLY;
+}
+
+static void venus_msm_swap_memory(struct venus_inst *inst, struct vb2_buffer *a,
+				  struct vb2_buffer *b)
+{
+	struct venus_buffer *buf_a = to_venus_buffer(to_vb2_v4l2_buffer(a));
+	struct venus_buffer *buf_b = to_venus_buffer(to_vb2_v4l2_buffer(b));
+
+	guard(spinlock)(&inst->registeredbufs_lock);
+
+	swap(a->planes[0], b->planes[0]);
+	swap(buf_a->dma_addr, buf_b->dma_addr);
+	swap(buf_a->size, buf_b->size);
+	swap(buf_a->flags, buf_b->flags);
+	swap(buf_a->dmabuf_map_synced, buf_b->dmabuf_map_synced);
+
+	if (a->planes[0].mem_priv && b->planes[0].mem_priv)
+		return;
+
+	/* One slot was empty and has not been through buf_init(). */
+	if (b->planes[0].mem_priv)
+		swap(buf_a, buf_b);
+	INIT_LIST_HEAD(&buf_a->ref_list);
+	if (V4L2_TYPE_IS_CAPTURE(a->type)) {
+		list_del_init(&buf_b->reg_list);
+		list_add_tail(&buf_a->reg_list, &inst->registeredbufs);
+	}
+}
+
+/*
+ * Userspace picks any free index for a buffer, so the mapping has to follow
+ * the dma-buf. The firmware then sees one address per buffer, and a reference
+ * frame it still reads keeps its mapping when its index is reused.
+ */
+static int venus_msm_claim_memory(struct venus_inst *inst, u32 type,
+				  unsigned int index, const struct v4l2_plane *plane)
+{
+	struct vb2_queue *q = v4l2_m2m_get_vq(inst->m2m_ctx, type);
 	struct vb2_buffer *vb = vb2_get_buffer(q, index);
-	struct venus_buffer *buffer;
+	struct vb2_buffer *other, *owner = NULL, *spare = NULL;
 	struct dma_buf *dmabuf;
-	size_t length;
+	unsigned int i;
 	int ret = 0;
 
-	if (!vb || !vb->planes[0].dbuf)
-		return 0;
-
-	buffer = to_venus_buffer(to_vb2_v4l2_buffer(vb));
-	if (!(READ_ONCE(buffer->flags) & HFI_BUFFERFLAG_READONLY))
+	if (!vb || vb->state != VB2_BUF_STATE_DEQUEUED || vb->prepared)
 		return 0;
 
 	dmabuf = dma_buf_get(plane->m.fd);
 	if (IS_ERR(dmabuf))
 		return PTR_ERR(dmabuf);
 
-	length = plane->length ?: dmabuf->size;
-	if (dmabuf != vb->planes[0].dbuf || length != vb->planes[0].length)
+	if (vb->planes[0].dbuf != dmabuf) {
+		for (i = 0; i < q->max_num_buffers && !owner; i++) {
+			other = vb2_get_buffer(q, i);
+			if (!other || other == vb || other->prepared ||
+			    other->state != VB2_BUF_STATE_DEQUEUED)
+				continue;
+			if (other->planes[0].dbuf == dmabuf)
+				owner = other;
+			else if (!spare && !venus_msm_referenced(other))
+				spare = other;
+		}
+
+		if (owner)
+			venus_msm_swap_memory(inst, vb, owner);
+		else if (venus_msm_referenced(vb) && spare)
+			venus_msm_swap_memory(inst, vb, spare);
+	}
+
+	if (venus_msm_referenced(vb) &&
+	    (vb->planes[0].dbuf != dmabuf ||
+	     vb->planes[0].length != (plane->length ?: dmabuf->size)))
 		ret = -EBUSY;
 	dma_buf_put(dmabuf);
 
@@ -273,8 +327,8 @@ int venus_msm_qbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 		}
 	}
 
-	if (inst->session_type == VIDC_SESSION_TYPE_DEC && V4L2_TYPE_IS_CAPTURE(buf->type)) {
-		ret = venus_msm_capture_ref(inst, buf->index, planes);
+	if (inst->session_type == VIDC_SESSION_TYPE_DEC) {
+		ret = venus_msm_claim_memory(inst, buf->type, buf->index, planes);
 		if (ret) {
 			venus_msm_log_qbuf_err(inst, buf, &planes[0], ret);
 			return ret;
