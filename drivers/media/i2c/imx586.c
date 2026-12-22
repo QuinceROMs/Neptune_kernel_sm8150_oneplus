@@ -625,6 +625,52 @@ bool imx586_camx_mode_ready(struct v4l2_subdev *sd)
 	return sensor->camx_state >= CAMX_SENSOR_CONFIGURED && !sensor->camx_needs_mode;
 }
 
+static const u8 imx586_sync_pro_settings[] = {
+	0x3f, 0x70, 0x01,
+	0x30, 0x41, 0x01,
+	0x3f, 0x79, 0x00,
+	0x3f, 0x7a, 0x16,
+	0x3f, 0x7b, 0x1a,
+	0x03, 0x50, 0x01,
+	0x30, 0x40, 0x01,
+	0x3f, 0x71, 0x01,
+	0x4b, 0x83, 0x00,
+	0x4b, 0x82, 0x07,
+};
+
+static const u8 imx586_sync_standalone_settings[] = {
+	0x3f, 0x70, 0x01,
+	0x30, 0x41, 0x01,
+	0x3f, 0x79, 0x00,
+	0x3f, 0x7a, 0x0b,
+	0x3f, 0x7b, 0xfc,
+	0x03, 0x50, 0x00,
+	0x42, 0x4a, 0x00,
+	0x42, 0x4b, 0x00,
+	0x42, 0x3d, 0xff,
+	0x4b, 0xd7, 0x16,
+	0x42, 0x25, 0x00,
+	0x30, 0x40, 0x01,
+	0x51, 0x0c, 0x00,
+	0x51, 0x0d, 0x07,
+};
+
+/* The main camera drives the frame sync of a second camera. */
+static int imx586_write_sync(struct imx586 *sensor, const u8 digest[SHA256_DIGEST_SIZE])
+{
+	const u8 *data = imx586_sync_pro_settings;
+	size_t size = sizeof(imx586_sync_pro_settings);
+
+	if (sensor->standalone) {
+		data = imx586_sync_standalone_settings;
+		size = sizeof(imx586_sync_standalone_settings);
+	}
+	if (!camx_sensor_byte_settings_match(data, size, digest))
+		return -EOPNOTSUPP;
+
+	return camx_sensor_write_byte_settings(sensor->regmap, data, size);
+}
+
 struct imx586_correction {
 	u16 offset[2]; /* Pro and standalone module */
 	u16 bank_size;
@@ -710,8 +756,12 @@ int imx586_camx_configure(struct v4l2_subdev *sd, enum camx_sensor_config config
 	}
 
 	mode = camx_sensor_match_mode(imx586_modes, ARRAY_SIZE(imx586_modes), digest);
-	if (!mode && config == CAMX_SENSOR_CONFIG_MODE)
+	if (!mode && config == CAMX_SENSOR_CONFIG_MODE) {
+		ret = imx586_write_sync(sensor, digest);
+		if (ret != -EOPNOTSUPP)
+			return ret;
 		return imx586_write_correction(sensor, digest);
+	}
 	if (!mode)
 		return -EOPNOTSUPP;
 
