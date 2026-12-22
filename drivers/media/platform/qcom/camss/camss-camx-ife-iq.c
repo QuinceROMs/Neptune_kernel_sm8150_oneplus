@@ -23,9 +23,6 @@
 #define CAMX_CDM_INLINE_DMI_64		0x4d
 #define CAMX_CDM_SWD_DMI_32		0x70
 #define CAMX_CDM_SWD_DMI_64		0x71
-#define CAMX_BF_CFG			0xae4
-#define CAMX_BF_ACTIVE_START		0xca4
-#define CAMX_BF_ACTIVE_END		0xca8
 #define CAMX_DMI_CONFIG			0xc24
 #define CAMX_DMI_AUTO_INC		BIT(8)
 #define CAMX_DMI_ADDR			0xc28
@@ -728,33 +725,6 @@ int camss_camx_parse_ife_iq(struct cam_crm_memory *mem, const struct camx_cmd_bu
 	return 0;
 }
 
-static void camx_ife_log_bf_regions(struct vfe_device *vfe, const struct camx_ife_iq_op *op)
-{
-	static DEFINE_RATELIMIT_STATE(limit, 5 * HZ, 2);
-	void __iomem *base = vfe->base;
-	u64 region[3] = {};
-	unsigned int i;
-
-	if (!__ratelimit(&limit))
-		return;
-
-	/* Read back the programmed bank using the VFE bus dump sequence. */
-	writel(op->dmi_select | CAMX_DMI_AUTO_INC, base + CAMX_DMI_CONFIG);
-	writel(0, base + CAMX_DMI_ADDR);
-	for (i = 0; i < ARRAY_SIZE(region) && i < op->count / 2; i++) {
-		region[i] = readl(base + CAMX_DMI_DATA_LO);
-		region[i] |= (u64)readl(base + CAMX_DMI_DATA_HI) << 32;
-	}
-	writel(0, base + CAMX_DMI_CONFIG);
-	writel(0, base + CAMX_DMI_ADDR);
-
-	dev_info(vfe->camss->dev,
-		 "VFE%u BF DMI bank=%u bytes=%zu readback=%016llx/%016llx/%016llx cfg=%#x active=%#x/%#x\n",
-		 vfe->id, op->dmi_select, op->count * sizeof(u32),
-		 region[0], region[1], region[2], readl(base + CAMX_BF_CFG),
-		 readl(base + CAMX_BF_ACTIVE_START), readl(base + CAMX_BF_ACTIVE_END));
-}
-
 void camss_camx_apply_ife_iq(struct vfe_line *line, const struct camx_ife_iq *iq)
 {
 	struct vfe_device *vfe = to_vfe(line);
@@ -765,7 +735,6 @@ void camss_camx_apply_ife_iq(struct vfe_line *line, const struct camx_ife_iq *iq
 	for (i = 0; i < iq->count; i++) {
 		const struct camx_ife_iq_op *op = &iq->ops[i];
 		const u32 *data = iq->data + op->offset;
-		bool bf = op->dmi_select == 0x40 || op->dmi_select == 0x41;
 		unsigned int j;
 
 		if (!op->dmi_select) {
@@ -784,7 +753,5 @@ void camss_camx_apply_ife_iq(struct vfe_line *line, const struct camx_ife_iq *iq
 			}
 		}
 		writel_relaxed(0, vfe->base + CAMX_DMI_CONFIG);
-		if (bf)
-			camx_ife_log_bf_regions(vfe, op);
 	}
 }
