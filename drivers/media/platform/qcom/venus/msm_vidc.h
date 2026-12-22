@@ -40,6 +40,10 @@ struct vb2_queue;
 #define VIDC_MSM_BUF_FLAG_READONLY	0x04000000
 #define VIDC_MSM_BUF_FLAG_IDRFRAME	0x80000000
 
+/* Indices of v4l2_plane.reserved[] */
+#define VIDC_MSM_PLANE_INPUT_TAG	5
+#define VIDC_MSM_PLANE_OUTPUT_TAG	6
+
 #define VIDC_MSM_CID_BASE		(V4L2_CTRL_CLASS_CODEC | 0x2000)
 #define VIDC_MSM_CID_NAL_FORMAT		(VIDC_MSM_CID_BASE + 2)
 #define VIDC_MSM_CID_OUTPUT_ORDER	(VIDC_MSM_CID_BASE + 3)
@@ -90,6 +94,7 @@ int venus_msm_restore_format(struct file *file, void *fh, struct vb2_queue *q,
 			     unsigned int count);
 int venus_msm_qbuf(struct file *file, void *fh, struct v4l2_buffer *buf);
 int venus_msm_dqbuf(struct file *file, void *fh, struct v4l2_buffer *buf);
+u32 venus_msm_buf_index(struct venus_inst *inst, u32 type, u32 addr, u32 input_tag);
 int venus_msm_subscribe(struct v4l2_fh *fh, const struct v4l2_event_subscription *sub);
 void venus_msm_event(struct venus_inst *inst, u32 type, const u32 *data, size_t size);
 int venus_msm_flush(struct venus_inst *inst, u32 flags);

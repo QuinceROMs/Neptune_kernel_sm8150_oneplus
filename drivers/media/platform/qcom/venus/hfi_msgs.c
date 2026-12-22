@@ -558,9 +558,14 @@ static void hfi_session_etb_done(struct venus_core *core,
 				 struct venus_inst *inst, void *packet)
 {
 	struct hfi_msg_session_empty_buffer_done_pkt *pkt = packet;
+	u32 tag = pkt->input_tag;
+
+	if (core->msm_vidc)
+		tag = venus_msm_buf_index(inst, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
+					  pkt->packet_buffer, pkt->input_tag);
 
 	inst->error = pkt->error_type;
-	inst->ops->buf_done(inst, HFI_BUFFER_INPUT, pkt->input_tag,
+	inst->ops->buf_done(inst, HFI_BUFFER_INPUT, tag,
 			    pkt->filled_len, pkt->offset, 0, 0, 0);
 }
 
@@ -573,6 +578,7 @@ static void hfi_session_ftb_done(struct venus_core *core,
 	unsigned int error;
 	u32 flags = 0, hfi_flags = 0, offset = 0, filled_len = 0;
 	u32 pic_type = 0, buffer_type = 0, output_tag = -1;
+	u32 input_tag = 0, packet_buffer = 0;
 
 	if (session_type == VIDC_SESSION_TYPE_ENC) {
 		struct hfi_msg_session_fbd_compressed_pkt *pkt = packet;
@@ -584,6 +590,8 @@ static void hfi_session_ftb_done(struct venus_core *core,
 		filled_len = pkt->filled_len;
 		pic_type = pkt->picture_type;
 		output_tag = pkt->output_tag;
+		input_tag = pkt->input_tag;
+		packet_buffer = pkt->packet_buffer;
 		buffer_type = HFI_BUFFER_OUTPUT;
 
 		error = pkt->error_type;
@@ -598,6 +606,8 @@ static void hfi_session_ftb_done(struct venus_core *core,
 		filled_len = pkt->filled_len;
 		pic_type = pkt->picture_type;
 		output_tag = pkt->output_tag;
+		input_tag = pkt->input_tag;
+		packet_buffer = pkt->packet_buffer;
 
 		if (pkt->stream_id == 0)
 			buffer_type = HFI_BUFFER_OUTPUT;
@@ -612,6 +622,11 @@ static void hfi_session_ftb_done(struct venus_core *core,
 	if (buffer_type != HFI_BUFFER_OUTPUT &&
 	    buffer_type != HFI_BUFFER_OUTPUT2)
 		goto done;
+
+	/* DPB buffers are not known to userspace and keep the driver's tag. */
+	if (core->msm_vidc && buffer_type != inst->dpb_buftype)
+		output_tag = venus_msm_buf_index(inst, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
+						 packet_buffer, input_tag);
 
 	if (hfi_flags & HFI_BUFFERFLAG_EOS)
 		flags |= V4L2_BUF_FLAG_LAST;
