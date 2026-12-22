@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <linux/cdev.h>
+#include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/err.h>
 #include <linux/fs.h>
@@ -15,6 +16,9 @@
 #include <linux/workqueue.h>
 
 #include "qcom_subsys_modem.h"
+
+/* Wi-Fi fails on the SDX55 board if the local modem starts too early. */
+#define HOTDOGG_MODEM_DELAY_MS	3000
 
 struct qcom_subsys_modem {
 	struct device dev;
@@ -111,6 +115,10 @@ static void qcom_subsys_modem_boot(struct work_struct *work)
 {
 	struct qcom_subsys_modem *modem =
 		container_of(work, struct qcom_subsys_modem, boot_work);
+
+	if (!strcmp(modem->rproc->name, "modem") &&
+	    of_machine_is_compatible("oneplus,hotdogg"))
+		msleep(HOTDOGG_MODEM_DELAY_MS);
 
 	modem->boot_result = rproc_boot(modem->rproc);
 	ramoops_boot_progress("subsys %s boot returned %d\n",
