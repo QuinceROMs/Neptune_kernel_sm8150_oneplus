@@ -83,6 +83,7 @@ struct bq27xxx_device_info {
 	int voltage_max_design;
 	bool removed;
 	bool guacamole;
+	bool retry_reads;
 	bool suspended;
 	unsigned long last_update;
 	union power_supply_propval last_status;

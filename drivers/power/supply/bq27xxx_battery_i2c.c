@@ -21,6 +21,7 @@
 #define BQ27XXX_CMD_DEVICE_TYPE		0x0001
 #define BQ27411_DEVICE_TYPE		0x0421
 #define BQ27541_DEVICE_TYPE		0x0541
+#define ZY0602_DEVICE_TYPE		0x0602
 
 static DEFINE_IDA(battery_id);
 
@@ -62,6 +63,10 @@ static int bq27xxx_battery_i2c_read(struct bq27xxx_device_info *di, u8 reg,
 		if (ret == -EBUSY && ++retry < 3) {
 			/* sleep 10 milliseconds when busy */
 			usleep_range(10000, 11000);
+			continue;
+		}
+		if (ret < 0 && di->retry_reads && ++retry <= 4) {
+			usleep_range(5000, 5500);
 			continue;
 		}
 		break;
@@ -231,9 +236,17 @@ static int bq27xxx_detect_guacamole_gauge(struct bq27xxx_device_info *di)
 		return 0;
 	case BQ27541_DEVICE_TYPE:
 		return 0;
+	case ZY0602_DEVICE_TYPE:
+		/* This BQ27541 clone drops some of the register reads. */
+		di->retry_reads = true;
+		return 0;
+	case 0:
+	case U16_MAX:
+		return dev_err_probe(di->dev, -ENODEV, "fuel gauge gave no ID\n");
 	default:
-		return dev_err_probe(di->dev, -ENODEV,
-				     "unknown fuel gauge ID %#04x\n", type);
+		/* The vendor driver takes the gauge of any other pack for a BQ27541. */
+		dev_warn(di->dev, "unknown fuel gauge ID %#04x\n", type);
+		return 0;
 	}
 }
 
