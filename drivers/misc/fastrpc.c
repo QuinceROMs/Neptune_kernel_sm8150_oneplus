@@ -390,6 +390,9 @@ struct fastrpc_user {
 	unsigned long cached_buf_in_use;
 	struct wakeup_source *wake_source;
 	unsigned int wake_users;
+	/* Timer expiry must not release a counted reverse RPC hold. */
+	struct wakeup_source *pm_source;
+	unsigned int pm_timeout_ms;
 	struct xarray perf;
 
 	int client_id;
@@ -1628,7 +1631,7 @@ static int fastrpc_put_args(struct fastrpc_invoke_ctx *ctx, u32 kernel, u32 __us
 	return ret;
 }
 
-static bool fastrpc_legacy_stay_awake(struct fastrpc_user *fl)
+static bool fastrpc_legacy_stay_awake(struct fastrpc_user *fl, bool response)
 {
 	unsigned long flags;
 	bool enabled;
@@ -1640,6 +1643,8 @@ static bool fastrpc_legacy_stay_awake(struct fastrpc_user *fl)
 	enabled = fl->wake_enabled;
 	if (enabled && !fl->wake_users++)
 		__pm_stay_awake(fl->wake_source);
+	if (enabled && response && fl->pm_source)
+		pm_wakeup_ws_event(fl->pm_source, fl->pm_timeout_ms, true);
 	spin_unlock_irqrestore(&fl->wake_lock, flags);
 	return enabled;
 }
@@ -1672,7 +1677,7 @@ static void fastrpc_complete_invoke(struct fastrpc_invoke_ctx *ctx, int retval)
 		/* DMA buffers must be released in process context. */
 		queue_work(fastrpc_workqueue, &ctx->put_work);
 	} else {
-		ctx->wake_held = fastrpc_legacy_stay_awake(ctx->fl);
+		ctx->wake_held = fastrpc_legacy_stay_awake(ctx->fl, true);
 		ctx->response_done = true;
 		complete(&ctx->work);
 	}
@@ -1792,7 +1797,7 @@ static int fastrpc_do_invoke(struct fastrpc_user *fl, u32 kernel, u32 handle, u3
 		return PTR_ERR(ctx);
 
 	started = fastrpc_perf_start(ctx);
-	awake = fastrpc_legacy_stay_awake(fl);
+	awake = fastrpc_legacy_stay_awake(fl, false);
 	stage = fastrpc_perf_start(ctx);
 	err = fastrpc_get_args(kernel, ctx);
 	fastrpc_perf_add(ctx, FASTRPC_PERF_GET_ARGS, stage);
@@ -2745,6 +2750,8 @@ static int fastrpc_legacy_release(struct inode *inode, struct file *file)
 
 	if (fl->dsp_initialized || fl->init_mem)
 		err = fastrpc_release_current_dsp_process(fl);
+	if (fl->pm_source)
+		wakeup_source_unregister(fl->pm_source);
 	if (fl->wake_source)
 		wakeup_source_unregister(fl->wake_source);
 	if (err) {
@@ -3110,6 +3117,34 @@ free:
 	return err;
 }
 
+static int fastrpc_legacy_pm(struct fastrpc_user *fl, u32 timeout)
+{
+	struct wakeup_source *ws = fl->pm_source;
+
+	lockdep_assert_held(&fl->mutex);
+
+	if (!fl->wake_enabled)
+		return -EACCES;
+	if (!fl->cctx)
+		return -EBADR;
+	if (!READ_ONCE(fl->cctx->rpdev))
+		return -ENOTCONN;
+
+	if (!ws) {
+		ws = wakeup_source_register(NULL, "adsprpc-pm");
+		if (!ws)
+			return -ENOMEM;
+	}
+
+	scoped_guard(spinlock_irqsave, &fl->wake_lock) {
+		fl->pm_source = ws;
+		fl->pm_timeout_ms = min_t(u32, timeout, FASTRPC_LEGACY_MAX_PM_TIMEOUT_MS);
+		pm_wakeup_ws_event(ws, fl->pm_timeout_ms, true);
+	}
+
+	return 0;
+}
+
 static int fastrpc_legacy_control(struct fastrpc_user *fl,
 				   struct fastrpc_legacy_control __user *argp)
 {
@@ -3125,6 +3160,9 @@ static int fastrpc_legacy_control(struct fastrpc_user *fl,
 
 	mutex_lock(&fl->mutex);
 	switch (req.request) {
+	case FASTRPC_LEGACY_CONTROL_PM:
+		err = fastrpc_legacy_pm(fl, req.value[0]);
+		break;
 	case FASTRPC_LEGACY_CONTROL_WAKELOCK:
 		if (!IS_ENABLED(CONFIG_PM_SLEEP)) {
 			err = -EOPNOTSUPP;
