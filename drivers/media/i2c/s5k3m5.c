@@ -1776,6 +1776,44 @@ static void s5k3m5_hash_mode(const struct s5k3m5_reg_list *regs,
 	sha256_final(&hash, digest);
 }
 
+static const struct cci_reg_sequence s5k3m5_sync_slave_regs[] = {
+	{ CCI_REG16(0x6028), 0x2000 },
+	{ CCI_REG16(0x602a), 0x0f12 },
+	{ CCI_REG16(0x6f12), 0x0200 },
+	{ CCI_REG16(0x6028), 0x4000 },
+	{ CCI_REG16(0x602a), 0x0b30 },
+	{ CCI_REG16(0x6f12), 0x0001 },
+	{ CCI_REG16(0x602a), 0x0b36 },
+	{ CCI_REG16(0x6f12), 0x0001 },
+	{ CCI_REG16(0x6028), 0x2000 },
+	{ CCI_REG16(0x602a), 0x2bd0 },
+	{ CCI_REG16(0x6f12), 0x0000 },
+	{ CCI_REG16(0x602a), 0x2bd8 },
+	{ CCI_REG16(0x6f12), 0x0000 },
+	{ CCI_REG16(0x602a), 0x2bc2 },
+	{ CCI_REG16(0x6f12), 0x0200 },
+	{ CCI_REG16(0x602a), 0x2bc4 },
+	{ CCI_REG16(0x6f12), 0x0200 },
+	{ CCI_REG16(0x602a), 0x2bc0 },
+	{ CCI_REG16(0x6f12), 0x0001 },
+};
+
+/* The telephoto camera follows the frame sync of the main camera. */
+static int s5k3m5_write_sync(struct s5k3m5 *s5k3m5, const u8 digest[SHA256_DIGEST_SIZE])
+{
+	static const struct s5k3m5_reg_list regs = {
+		.regs = s5k3m5_sync_slave_regs,
+		.num_regs = ARRAY_SIZE(s5k3m5_sync_slave_regs),
+	};
+	u8 expected[SHA256_DIGEST_SIZE];
+
+	s5k3m5_hash_mode(&regs, expected);
+	if (memcmp(digest, expected, sizeof(expected)))
+		return -EOPNOTSUPP;
+
+	return cci_multi_reg_write(s5k3m5->regmap, regs.regs, regs.num_regs, NULL);
+}
+
 bool s5k3m5_camx_mode_ready(struct v4l2_subdev *sd)
 {
 	struct s5k3m5 *sensor = to_s5k3m5(sd);
@@ -1828,7 +1866,7 @@ int s5k3m5_camx_configure(struct v4l2_subdev *sd, enum camx_sensor_config config
 				break;
 		}
 		if (i == ARRAY_SIZE(s5k3m5_guacamole_modes))
-			return -EOPNOTSUPP;
+			return s5k3m5_write_sync(s5k3m5, digest);
 
 		s5k3m5->camx_state = CAMX_SENSOR_INITIALIZED;
 		ret = cci_multi_reg_write(s5k3m5->regmap, regs->regs, regs->num_regs, NULL);
