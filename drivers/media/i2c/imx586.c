@@ -84,6 +84,10 @@ enum imx586_mode_id {
 	IMX586_MODE_CROP,
 	IMX586_MODE_QUAD,
 	IMX586_MODE_BINNED_840MHZ,
+	IMX586_MODE_BINNED_30FPS,
+	IMX586_MODE_4000X2250,
+	/* Only the camera HAL uses this one, so interval enumeration ends here. */
+	IMX586_MODE_QHDR_STANDALONE,
 };
 
 static const s64 imx586_link_freq_menu[] = {
@@ -96,6 +100,7 @@ static const s64 imx586_link_freq_menu[] = {
 	2332800000,
 	840000000,
 	IMX586_SEAMLESS_LINK,
+	1076000000,
 };
 
 static const struct camx_sensor_mode imx586_modes[] = {
@@ -257,6 +262,60 @@ static const struct camx_sensor_mode imx586_modes[] = {
 			0x6c, 0x30, 0xf2, 0x8d, 0x81, 0xc7, 0x3a, 0x40,
 			0x60, 0xa5, 0x96, 0x17, 0xe0, 0xe4, 0x95, 0x99,
 			0x84, 0x20, 0x38, 0x0e, 0x08, 0xc8, 0xff, 0x00,
+		},
+	},
+	[IMX586_MODE_BINNED_30FPS] = {
+		.width = 4000,
+		.height = 3000,
+		.hts = 7872,
+		.vts = 3708,
+		.vts_min = 3708,
+		.pixel_rate = 875520000,
+		.crop = { 0, 0, 8000, 6000 },
+		.link_freq_index = 0,
+		.offset = 2712,
+		.size = 300,
+		.digest = {
+			0xfa, 0x4f, 0x06, 0xee, 0x18, 0xd4, 0xd6, 0x7f,
+			0xc4, 0x6e, 0x0f, 0x94, 0x17, 0xfd, 0xeb, 0xb4,
+			0x71, 0xb0, 0xb4, 0x39, 0x26, 0x07, 0xb4, 0xf4,
+			0x5a, 0xc0, 0x1a, 0x06, 0xb5, 0x17, 0x91, 0xd7,
+		},
+	},
+	[IMX586_MODE_4000X2250] = {
+		.width = 4000,
+		.height = 2250,
+		.hts = 7872,
+		.vts = 2324,
+		.vts_min = 2324,
+		.pixel_rate = 1098240000,
+		.crop = { 0, 744, 8000, 4500 },
+		.link_freq_index = 9,
+		.offset = 3012,
+		.size = 282,
+		.digest = {
+			0x08, 0xc8, 0xf3, 0xd0, 0xfe, 0xb6, 0xbb, 0x37,
+			0xb4, 0xcb, 0x8b, 0xef, 0x52, 0x70, 0xa4, 0x7f,
+			0x7e, 0x75, 0x03, 0x31, 0x53, 0xfe, 0x7e, 0x97,
+			0x01, 0xef, 0x34, 0x7c, 0x81, 0x76, 0xb9, 0x36,
+		},
+	},
+	[IMX586_MODE_QHDR_STANDALONE] = {
+		.width = 4000,
+		.height = 3000,
+		.hts = 9440,
+		.vts = 6062,
+		.vts_min = 6062,
+		.pixel_rate = 1336320000,
+		.crop = { 0, 0, 8000, 6000 },
+		.link_freq_index = 5,
+		.offset = 3294,
+		.size = 5271,
+		.digest = {
+			0x64, 0x36, 0x7b, 0xa6, 0xfb, 0x6a, 0xfe, 0x4c,
+			0xaf, 0x0d, 0xe2, 0x10, 0xbf, 0x37, 0x63, 0x34,
+			0x5c, 0x8f, 0x75, 0xde, 0x94, 0x2b, 0x26, 0x73,
+			0x19, 0x78, 0x8e, 0xb8, 0xbe, 0x03, 0x21, 0xab,
 		},
 	},
 };
@@ -458,7 +517,8 @@ static const struct imx586_transition {
 static bool imx586_can_switch(const struct camx_sensor_mode *mode)
 {
 	return mode == &imx586_modes[IMX586_MODE_BINNED] ||
-	       mode == &imx586_modes[IMX586_MODE_BINNED_840MHZ];
+	       mode == &imx586_modes[IMX586_MODE_BINNED_840MHZ] ||
+	       mode == &imx586_modes[IMX586_MODE_BINNED_30FPS];
 }
 
 static int imx586_load_seamless_firmware(struct imx586 *sensor)
@@ -652,7 +712,7 @@ int imx586_camx_configure(struct v4l2_subdev *sd, enum camx_sensor_config config
 	mode = camx_sensor_match_mode(imx586_modes, ARRAY_SIZE(imx586_modes), digest);
 	if (!mode && config == CAMX_SENSOR_CONFIG_MODE)
 		return imx586_write_correction(sensor, digest);
-	if (!mode || (sensor->standalone && mode == &imx586_modes[IMX586_MODE_QHDR]))
+	if (!mode)
 		return -EOPNOTSUPP;
 
 	if (mode->size) {
@@ -1193,7 +1253,7 @@ static int imx586_enum_frame_size(struct v4l2_subdev *sd,
 {
 	static const enum imx586_mode_id sizes[] = {
 		IMX586_MODE_BINNED, IMX586_MODE_2000X1128, IMX586_MODE_1296X736,
-		IMX586_MODE_2000X1500, IMX586_MODE_QUAD,
+		IMX586_MODE_2000X1500, IMX586_MODE_QUAD, IMX586_MODE_4000X2250,
 	};
 	const struct camx_sensor_mode *mode;
 
@@ -1213,7 +1273,7 @@ static int imx586_enum_frame_interval(struct v4l2_subdev *sd,
 	if (fie->code != IMX586_RAW_CODE)
 		return -EINVAL;
 
-	return camx_sensor_enum_intervals(imx586_modes, ARRAY_SIZE(imx586_modes), fie);
+	return camx_sensor_enum_intervals(imx586_modes, IMX586_MODE_QHDR_STANDALONE, fie);
 }
 
 static bool imx586_mode_busy(struct imx586 *sensor)
@@ -1334,7 +1394,11 @@ static struct camx_sensor_pdaf imx586_pdaf(enum imx586_mode_id id)
 	case IMX586_MODE_QHDR:
 	case IMX586_MODE_QUAD:
 	case IMX586_MODE_BINNED_840MHZ:
+	case IMX586_MODE_BINNED_30FPS:
+	case IMX586_MODE_QHDR_STANDALONE:
 		return (struct camx_sensor_pdaf) { .width = 992, .height = 1488, .dt = 0x34 };
+	case IMX586_MODE_4000X2250:
+		return (struct camx_sensor_pdaf) { .width = 992, .height = 1120, .dt = 0x34 };
 	default:
 		return (struct camx_sensor_pdaf) {};
 	}
@@ -1371,7 +1435,7 @@ static int imx586_get_frame_desc(struct v4l2_subdev *sd, unsigned int pad,
 		.bus.csi2.dt = MIPI_CSI2_DT_RAW10,
 	};
 
-	hdr_stats = id == IMX586_MODE_QHDR;
+	hdr_stats = id == IMX586_MODE_QHDR || id == IMX586_MODE_QHDR_STANDALONE;
 #if IS_ENABLED(CONFIG_VIDEO_QCOM_CAMSS_CAMX)
 	hdr_stats |= sensor->camx_hdr_stats;
 #endif
