@@ -444,7 +444,7 @@ static int camx_eeprom_configure(struct camss_camx_eeprom *eeprom,
 
 	if (!ret && (sensor == CAMX_MAIN_SLOT ||
 		     (sensor == CAMX_FRONT_SLOT && !camx_eeprom_is_imx520(eeprom))))
-		oneplus_camera_module_info(sensor == CAMX_FRONT_SLOT, data, length);
+		oneplus_camera_module_info(data, length);
 
 	return ret;
 }
