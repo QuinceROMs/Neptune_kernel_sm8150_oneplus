@@ -278,32 +278,6 @@ int venus_msm_dqbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
 		plane->bytesused -= min(plane->bytesused, plane->data_offset);
 	}
 
-	if (inst->session_type == VIDC_SESSION_TYPE_DEC &&
-	    V4L2_TYPE_IS_CAPTURE(buf->type) && buf->length) {
-		struct vb2_buffer *vb = vb2_get_buffer(vq, buf->index);
-		struct v4l2_plane *plane = &buf->m.planes[0];
-		struct v4l2_rect crop = inst->crop;
-		u32 width = inst->width;
-		u32 height = inst->height;
-
-		if (vb) {
-			struct venus_buffer *vbuf = to_venus_buffer(to_vb2_v4l2_buffer(vb));
-
-			if (vbuf->width && vbuf->height) {
-				crop = vbuf->crop;
-				width = vbuf->width;
-				height = vbuf->height;
-			}
-		}
-
-		plane->reserved[2] = crop.left;
-		plane->reserved[3] = crop.top;
-		plane->reserved[4] = crop.width;
-		plane->reserved[5] = crop.height;
-		plane->reserved[6] = width;
-		plane->reserved[7] = height;
-	}
-
 	return 0;
 }
 EXPORT_SYMBOL_GPL(venus_msm_dqbuf);
