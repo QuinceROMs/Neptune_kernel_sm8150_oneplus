@@ -469,6 +469,25 @@ int slim_stream_disable(struct slim_stream_runtime *stream)
 EXPORT_SYMBOL_GPL(slim_stream_disable);
 
 /**
+ * slim_stream_disconnect() - Disconnect the ports of a SLIMbus Stream
+ *
+ * @stream: instance of slim stream runtime to disconnect
+ *
+ * slim_stream_unprepare() disconnects the ports as well. A driver only needs
+ * this call for a device that wants them disconnected before
+ * slim_stream_disable() removes the channels.
+ */
+void slim_stream_disconnect(struct slim_stream_runtime *stream)
+{
+	int i;
+
+	for (i = 0; i < stream->num_ports; i++)
+		if (stream->ports[i].state != SLIM_PORT_DISCONNECTED)
+			slim_disconnect_port(stream, &stream->ports[i]);
+}
+EXPORT_SYMBOL_GPL(slim_stream_disconnect);
+
+/**
  * slim_stream_unprepare() - Un-prepare a SLIMbus Stream
  *
  * @stream: instance of slim stream runtime to unprepare
@@ -481,14 +500,10 @@ EXPORT_SYMBOL_GPL(slim_stream_disable);
  */
 int slim_stream_unprepare(struct slim_stream_runtime *stream)
 {
-	int i;
-
 	if (!stream->ports || !stream->num_ports)
 		return -EINVAL;
 
-	for (i = 0; i < stream->num_ports; i++)
-		slim_disconnect_port(stream, &stream->ports[i]);
-
+	slim_stream_disconnect(stream);
 	kfree(stream->ports);
 	stream->ports = NULL;
 	stream->num_ports = 0;
