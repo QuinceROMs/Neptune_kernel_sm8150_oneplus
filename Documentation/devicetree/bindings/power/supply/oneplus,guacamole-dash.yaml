@@ -10,7 +10,7 @@ maintainers:
   - 0wnerDied <l7z@0b1t.tech>
 
 description: |
-  The OnePlus 7 and 7 Pro use STM8S microcontrollers with distinct
+  The OnePlus 7 and 7T phones use STM8S microcontrollers with distinct
   Dash and Warp charging firmware. Each exposes an I2C bootloader
   and a clocked GPIO link for application events.
 
@@ -19,6 +19,9 @@ properties:
     enum:
       - oneplus,guacamole-dash
       - oneplus,guacamoleb-dash
+      - oneplus,hotdog-dash
+      - oneplus,hotdogb-dash
+      - oneplus,hotdogg-dash
 
   reg:
     maxItems: 1
@@ -55,13 +58,26 @@ properties:
     description: PM8150B USB input shared with the STM8S charging path.
 
   io-channels:
-    maxItems: 1
-    description: Calibrated USB connector temperature in millicelsius.
+    minItems: 1
+    items:
+      - description: Calibrated USB connector temperature in millicelsius.
+      - description: Temperature under the back cover in millicelsius.
 
   io-channel-names:
-    const: usb-connector
+    minItems: 1
+    items:
+      - const: usb-connector
+      - const: skin-therm
+
+  oneplus,skin-limit-millicelsius:
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    items:
+      - description: Skin temperature at which the current is reduced.
+      - description: Skin temperature at which the full current returns.
 
 dependencies:
+  oneplus,skin-limit-millicelsius:
+    - io-channels
   oneplus,smb5-input:
     - oneplus,fuel-gauge
 
