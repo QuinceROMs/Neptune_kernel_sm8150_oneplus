@@ -12,6 +12,7 @@
 #include <linux/dma-fence.h>
 #include <linux/seq_buf.h>
 #include <linux/sync_file.h>
+#include <linux/uaccess.h>
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_uapi.h>
@@ -544,13 +545,17 @@ static void _dpu_plane_setup_pixel_ext(struct dpu_hw_scaler3_cfg *scale_cfg,
 	}
 }
 
-static const struct dpu_csc_cfg *_dpu_plane_get_csc(struct dpu_sw_pipe *pipe,
+static const struct dpu_csc_cfg *_dpu_plane_get_csc(const struct dpu_plane_state *pstate,
+						    struct dpu_sw_pipe *pipe,
 						    const struct msm_format *fmt)
 {
 	const struct dpu_csc_cfg *csc_ptr;
 
 	if (!MSM_FORMAT_IS_YUV(fmt))
 		return NULL;
+
+	if (pstate->has_legacy_csc)
+		return &pstate->legacy_csc;
 
 	if (BIT(DPU_SSPP_CSC_10BIT) & pipe->sspp->cap->features)
 		csc_ptr = &dpu_csc10_YUV2RGB_601L;
@@ -1444,7 +1449,7 @@ static void dpu_plane_flush_csc(struct dpu_plane *pdpu, struct dpu_sw_pipe *pipe
 	if (!pipe->sspp || !pipe->sspp->ops.setup_csc)
 		return;
 
-	csc_ptr = _dpu_plane_get_csc(pipe, format);
+	csc_ptr = _dpu_plane_get_csc(to_dpu_plane_state(pdpu->base.state), pipe, format);
 	if (!csc_ptr)
 		return;
 
@@ -1941,6 +1946,38 @@ int dpu_plane_create_legacy_properties(struct dpu_kms *kms)
 	return 0;
 }
 
+/* User layout of the "csc_v1" property. Matrix coefficients are S31.32. */
+struct dpu_sde_csc {
+	s64 matrix[DPU_CSC_MATRIX_COEFF_SIZE];
+	u32 pre_bias[DPU_CSC_BIAS_SIZE];
+	u32 post_bias[DPU_CSC_BIAS_SIZE];
+	u32 pre_clamp[DPU_CSC_CLAMP_SIZE];
+	u32 post_clamp[DPU_CSC_CLAMP_SIZE];
+};
+
+static_assert(sizeof(struct dpu_sde_csc) == 144);
+
+static int dpu_plane_set_legacy_csc(struct dpu_plane_state *pstate, u64 val)
+{
+	struct dpu_csc_cfg *cfg = &pstate->legacy_csc;
+	struct dpu_sde_csc csc;
+
+	pstate->has_legacy_csc = val;
+	if (!val)
+		return 0;
+
+	if (copy_from_user(&csc, u64_to_user_ptr(val), sizeof(csc)))
+		return -EFAULT;
+
+	for (int i = 0; i < DPU_CSC_MATRIX_COEFF_SIZE; i++)
+		cfg->csc_mv[i] = csc.matrix[i] >> 16;
+	memcpy(cfg->csc_pre_bv, csc.pre_bias, sizeof(csc.pre_bias));
+	memcpy(cfg->csc_post_bv, csc.post_bias, sizeof(csc.post_bias));
+	memcpy(cfg->csc_pre_lv, csc.pre_clamp, sizeof(csc.pre_clamp));
+	memcpy(cfg->csc_post_lv, csc.post_clamp, sizeof(csc.post_clamp));
+	return 0;
+}
+
 static int dpu_plane_atomic_set_property(struct drm_plane *plane,
 					 struct drm_plane_state *state,
 					 struct drm_property *property, u64 val)
@@ -1980,8 +2017,9 @@ static int dpu_plane_atomic_set_property(struct drm_plane *plane,
 		pstate->protected_scanout = (val & 1) != 0;
 	else if (property == kms->plane_cust && val <= DPU_PLANE_CUSTOM_AOD)
 		pstate->custom_role = val;
-	else if ((pdpu->legacy_scaler_v2 && property == pdpu->legacy_scaler_v2) ||
-		 (pdpu->legacy_csc_v1 && property == pdpu->legacy_csc_v1))
+	else if (pdpu->legacy_csc_v1 && property == pdpu->legacy_csc_v1)
+		return dpu_plane_set_legacy_csc(pstate, val);
+	else if (pdpu->legacy_scaler_v2 && property == pdpu->legacy_scaler_v2)
 		return 0;
 	else
 		return -EINVAL;
