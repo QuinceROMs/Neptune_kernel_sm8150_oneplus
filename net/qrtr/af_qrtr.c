@@ -142,6 +142,7 @@ MODULE_PARM_DESC(boot_pause_request, "Pause once before a traced QMI request for
 
 /* local port allocation management */
 static DEFINE_XARRAY_ALLOC(qrtr_ports);
+static u32 qrtr_next_port;
 
 /**
  * struct qrtr_node - endpoint node
@@ -1114,8 +1115,8 @@ static int qrtr_port_assign(struct qrtr_sock *ipc, int *port, bool *passive)
 	*passive = false;
 
 	if (!*port) {
-		rc = xa_alloc(&qrtr_ports, port, ipc, QRTR_EPH_PORT_RANGE,
-				GFP_KERNEL);
+		rc = xa_alloc_cyclic(&qrtr_ports, port, ipc, QRTR_EPH_PORT_RANGE,
+				     &qrtr_next_port, GFP_KERNEL);
 	} else if (*port == QRTR_PORT_CTRL && in_egroup_p(AID_VENDOR_QRTR) &&
 		   xa_load(&qrtr_ports, 0)) {
 		*passive = true;
