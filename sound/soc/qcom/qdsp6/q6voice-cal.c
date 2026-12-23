@@ -338,12 +338,10 @@ int q6voice_cal_register(enum q6voice_mode mode, struct q6voice_calibration *cal
 	return 0;
 }
 
-int q6voice_cal_deregister(enum q6voice_mode mode, struct q6voice_calibration *cal)
+static int q6voice_cal_deregister(enum q6voice_mode mode, struct q6voice_calibration *cal)
 {
 	int i, ret;
 
-	if (!cal)
-		return 0;
 	for (i = Q6VOICE_CAL_TYPES - 1; i >= 0; i--) {
 		const struct q6voice_cal_protocol *protocol = &q6voice_cal_protocols[i];
 		u32 opcode = (cal->per_vocoder & BIT(i)) ?
@@ -368,7 +366,9 @@ int q6voice_cal_release(enum q6voice_mode mode, struct q6voice_calibration *cal,
 	if (!cal)
 		return 0;
 
-	if (!disconnected) {
+	if (!disconnected)
+		ret = q6voice_cal_deregister(mode, cal);
+	if (!ret) {
 		__le32 map = cpu_to_le32(cal->handle);
 
 		ret = q6voice_shared_command(mode, Q6VOICE_MVM, VSS_IMEMORY_CMD_UNMAP,

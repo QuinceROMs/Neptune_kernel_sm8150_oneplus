@@ -936,15 +936,13 @@ static int q6voice_teardown(enum q6voice_mode mode)
 			session->attached = false;
 	}
 
+	/* The modem keeps the stream, and the tables registered with it, alive. */
+	err = q6voice_cal_release(mode, session->cal, false);
+	session->cal = NULL;
+	if (err && err != -ESHUTDOWN)
+		ret = ret ?: err;
+
 	for (i = Q6VOICE_SERVICES - 1; i >= 0; i--) {
-		if (i == Q6VOICE_MVM && session->cal) {
-			err = q6voice_cal_release(mode, session->cal,
-						   session->handle[Q6VOICE_CVS] ||
-						   session->handle[Q6VOICE_CVP]);
-			session->cal = NULL;
-			if (err && err != -ESHUTDOWN)
-				ret = ret ?: err;
-		}
 		if (!session->handle[i])
 			continue;
 		err = q6voice_command(mode, i, APR_CMD_DESTROY_SESSION, NULL, 0);
@@ -1168,9 +1166,6 @@ int q6voice_route_resume(enum q6voice_mode mode, const struct q6voice_route *rou
 	if (session->state != Q6VOICE_ROUTING)
 		return 0;
 
-	ret = q6voice_cal_deregister(mode, session->cal);
-	if (ret)
-		return ret;
 	ret = q6voice_cal_release(mode, session->cal, false);
 	session->cal = NULL;
 	if (ret)

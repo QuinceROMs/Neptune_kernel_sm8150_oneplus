@@ -81,7 +81,6 @@ int q6voice_shared_command(enum q6voice_mode mode, enum q6voice_service_id id,
 struct q6voice_calibration *q6voice_cal_map(enum q6voice_mode mode, struct device *dev,
 					   const struct q6voice_cal_key *key);
 int q6voice_cal_register(enum q6voice_mode mode, struct q6voice_calibration *cal);
-int q6voice_cal_deregister(enum q6voice_mode mode, struct q6voice_calibration *cal);
 int q6voice_cal_release(enum q6voice_mode mode, struct q6voice_calibration *cal,
 		       bool disconnected);
 int q6voice_start(enum q6voice_mode mode, const struct q6voice_route *route);
