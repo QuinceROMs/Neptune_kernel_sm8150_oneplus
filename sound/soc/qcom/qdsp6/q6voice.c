@@ -172,7 +172,6 @@ struct q6voice_transaction {
 	u32 opcode;
 	u32 response;
 	u16 source;
-	u16 destination;
 	struct q6voice_reply reply;
 	int result;
 	bool pending;
@@ -270,8 +269,7 @@ static bool q6voice_receive(struct q6voice_transaction *txn,
 	int ret;
 
 	if (!txn->pending || hdr->token != txn->token ||
-	    hdr->dest_port != txn->source ||
-	    (txn->destination && hdr->src_port != txn->destination))
+	    hdr->dest_port != txn->source)
 		return false;
 
 	if (hdr->opcode == APR_BASIC_RSP_RESULT) {
@@ -357,7 +355,6 @@ static int q6voice_send(enum q6voice_mode mode, enum q6voice_service_id id,
 			.opcode = opcode,
 			.response = response,
 			.source = packet.hdr.src_port,
-			.destination = destination,
 			.pending = true,
 		};
 	}
