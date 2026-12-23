@@ -27,6 +27,7 @@
 #include "dp_drm.h"
 #include "dp_audio.h"
 #include "dp_debug.h"
+#include "dp_hdcp.h"
 
 static bool psr_enabled = false;
 module_param(psr_enabled, bool, 0);
@@ -76,6 +77,7 @@ struct msm_dp_display_private {
 	bool wide_bus_supported;
 
 	struct msm_dp_audio *audio;
+	struct msm_dp_hdcp *hdcp;
 
 	void __iomem *ahb_base;
 	size_t ahb_len;
@@ -602,8 +604,17 @@ static int msm_dp_init_sub_modules(struct msm_dp_display_private *dp)
 		goto error_link;
 	}
 
+	dp->hdcp = msm_dp_hdcp_get(dp->msm_dp_display.pdev, dp->aux, dp->ahb_base,
+				   dp->aux_base, dp->link_base);
+	if (IS_ERR(dp->hdcp)) {
+		rc = PTR_ERR(dp->hdcp);
+		goto error_audio;
+	}
+
 	return rc;
 
+error_audio:
+	msm_dp_audio_put(dp->audio);
 error_link:
 	msm_dp_aux_put(dp->aux);
 error:
@@ -1471,6 +1482,9 @@ void msm_dp_display_atomic_enable(struct msm_dp *msm_dp_display,
 		msm_dp_display_disable(dp, dp->panel);
 	}
 
+	if (msm_dp_display->power_on)
+		msm_dp_hdcp_start(dp->hdcp);
+
 	drm_dbg_dp(msm_dp_display->drm_dev, "type=%d Done\n", msm_dp_display->connector_type);
 }
 
@@ -1494,6 +1508,7 @@ void msm_dp_display_atomic_disable(struct msm_dp *dp)
 	if (!dp->power_on)
 		return;
 
+	msm_dp_hdcp_stop(msm_dp_display->hdcp);
 	msm_dp_ctrl_push_idle(msm_dp_display->ctrl);
 }
 
