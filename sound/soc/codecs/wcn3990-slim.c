@@ -237,9 +237,8 @@ static int wcn3990_release_path(struct wcn3990_slim *wcn, enum wcn3990_dai_id id
 	if (!path->prepared)
 		return 0;
 
-	/* A pushed sink port is disconnected while its channel still exists. */
-	if (id == WCN3990_DAI_RX && wcn3990_rate_is_pushed(path->rate))
-		slim_stream_disconnect(path->stream);
+	/* Disconnected any later, the port may lose the channel it gets next. */
+	slim_stream_disconnect(path->stream);
 	ret = slim_stream_disable(path->stream);
 	slim_stream_unprepare(path->stream);
 	port_ret = slim_writeb(wcn->ifd, wcn3990_port_register(id), 0);
