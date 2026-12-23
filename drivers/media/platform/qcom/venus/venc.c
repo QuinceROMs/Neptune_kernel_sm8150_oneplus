@@ -247,7 +247,7 @@ venc_try_fmt_common(struct venus_inst *inst, struct v4l2_format *f)
 		pfmt[0].bytesperline = 0;
 
 	if (inst->core->msm_vidc) {
-		venus_msm_raw_layout(pixmp);
+		venus_msm_raw_layout(inst, pixmp);
 		pixmp->pixelformat = venus_msm_pixel_format(pixmp->pixelformat, false);
 	}
 

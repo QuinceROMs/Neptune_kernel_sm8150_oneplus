@@ -56,6 +56,7 @@ static int vdec_op_s_ctrl(struct v4l2_ctrl *ctrl)
 	case VIDC_MSM_CID_PRIORITY:
 	case VIDC_MSM_CID_OPERATING_RATE:
 	case VIDC_MSM_CID_LOW_LATENCY:
+	case VIDC_MSM_CID_EXTRADATA:
 		return venus_msm_session_control(inst, ctrl->id, ctrl->val);
 	case VIDC_MSM_CID_SECURE:
 		return venus_secure_enable(inst);
@@ -197,6 +198,8 @@ static void vdec_msm_ctrl_init(struct venus_inst *inst)
 			      V4L2_CTRL_TYPE_INTEGER, 0, INT_MAX, 0),
 		VIDC_MSM_CTRL(VIDC_MSM_CID_LOW_LATENCY, "Low Latency Mode",
 			      V4L2_CTRL_TYPE_BOOLEAN, 0, 1, 0),
+		VIDC_MSM_CTRL(VIDC_MSM_CID_EXTRADATA, "Extradata Type",
+			      V4L2_CTRL_TYPE_INTEGER, 0, VIDC_MSM_EXTRADATA_VPX_COLORSPACE, 0),
 		VIDC_MSM_CTRL(VIDC_MSM_CID_CONCEAL_COLOR_8BIT, "Picture concealed color 8bit",
 			      V4L2_CTRL_TYPE_INTEGER, 0, 0xff3fcff, 0x8020010),
 		VIDC_MSM_CTRL(VIDC_MSM_CID_CONCEAL_COLOR_10BIT, "Picture concealed color 10bit",
