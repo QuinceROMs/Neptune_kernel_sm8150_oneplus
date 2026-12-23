@@ -4096,9 +4096,9 @@ static int smb5_read_usb_aux_temp_mc(struct iio_channel *chan, int *temp_mc)
 	if (ret < 0)
 		return ret;
 
-	/* Reject shorts and open probes before the PowerMonitor clamp. */
+	/* An open probe reads coldest and leaves the decision to the primary. */
 	mv = uv / 1000;
-	if (mv <= 100 || mv > voltage_mv[0])
+	if (mv <= 100)
 		return -ERANGE;
 
 	for (i = ARRAY_SIZE(voltage_mv) - 1; i > 0; i--)
