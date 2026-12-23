@@ -985,7 +985,7 @@ static struct q6voice_cvp_device q6voice_device_config(const struct q6voice_rout
 	};
 }
 
-static int q6voice_setup_calibration(enum q6voice_mode mode)
+static void q6voice_setup_calibration(enum q6voice_mode mode)
 {
 	const struct q6voice_cal_key key = {
 		.rx_acdb = q6voice_topology[false].acdb_id,
@@ -995,10 +995,13 @@ static int q6voice_setup_calibration(enum q6voice_mode mode)
 	struct q6voice_calibration *cal;
 
 	cal = q6voice_cal_map(mode, q6voice_services[Q6VOICE_MVM]->dma_dev, &key);
-	if (IS_ERR(cal))
-		return PTR_ERR(cal);
+	if (IS_ERR(cal)) {
+		pr_warn_ratelimited("voice %#x: no calibration: %pe\n",
+				    q6voice_modes[mode].vsid, cal);
+		return;
+	}
 	session->cal = cal;
-	return q6voice_cal_register(mode, cal);
+	q6voice_cal_register(mode, cal);
 }
 
 static int q6voice_apply_settings(enum q6voice_mode mode)
@@ -1093,9 +1096,7 @@ int q6voice_start(enum q6voice_mode mode, const struct q6voice_route *route)
 	if (ret)
 		goto fail;
 
-	ret = q6voice_setup_calibration(mode);
-	if (ret)
-		goto fail;
+	q6voice_setup_calibration(mode);
 
 	ret = q6voice_command(mode, Q6VOICE_CVP, VSS_IVOCPROC_CMD_ENABLE, NULL, 0);
 	if (ret)
@@ -1180,9 +1181,7 @@ int q6voice_route_resume(enum q6voice_mode mode, const struct q6voice_route *rou
 	ret = q6voice_configure_cvp(mode, route, session->cvd);
 	if (ret)
 		return ret;
-	ret = q6voice_setup_calibration(mode);
-	if (ret)
-		return ret;
+	q6voice_setup_calibration(mode);
 	ret = q6voice_apply_settings(mode);
 	if (ret)
 		return ret;
