@@ -51,10 +51,16 @@ static inline int qcom_qseecom_app_send(struct qseecom_client *client,
 	return qcom_scm_qseecom_app_send(client->app_id, req, req_size, rsp, rsp_size);
 }
 
+struct qcom_qseecom_app;
+
 #ifdef CONFIG_QCOM_QSEECOM_LEGACY
 int qcom_qseecom_process_listener_from_smcinvoke(u32 *result,
 						 u64 *response_type,
 						 unsigned int *data);
+struct qcom_qseecom_app *qcom_qseecom_app_start(const char *name);
+int qcom_qseecom_app_cmd(struct qcom_qseecom_app *app, const void *req, size_t req_len,
+			 void *rsp, size_t rsp_len);
+void qcom_qseecom_app_stop(struct qcom_qseecom_app *app);
 #else
 static inline int
 qcom_qseecom_process_listener_from_smcinvoke(u32 *result,
@@ -62,6 +68,21 @@ qcom_qseecom_process_listener_from_smcinvoke(u32 *result,
 					     unsigned int *data)
 {
 	return -EOPNOTSUPP;
+}
+
+static inline struct qcom_qseecom_app *qcom_qseecom_app_start(const char *name)
+{
+	return ERR_PTR(-EOPNOTSUPP);
+}
+
+static inline int qcom_qseecom_app_cmd(struct qcom_qseecom_app *app, const void *req,
+				       size_t req_len, void *rsp, size_t rsp_len)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline void qcom_qseecom_app_stop(struct qcom_qseecom_app *app)
+{
 }
 #endif
 
