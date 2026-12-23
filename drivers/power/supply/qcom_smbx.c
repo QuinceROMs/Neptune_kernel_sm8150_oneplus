@@ -99,6 +99,8 @@
 #define AUTO_RECHG_BIT					BIT(2)
 #define EN_ANALOG_DROP_IN_VBATT_BIT			BIT(1)
 #define CHARGER_INHIBIT_BIT				BIT(0)
+#define SMB5_RECHG_SOURCE_MASK				GENMASK(2, 1)
+#define SMB5_RECHG_VBAT					BIT(2)
 
 #define PRE_CHARGE_CURRENT_CFG				0x60
 #define PRE_CHARGE_CURRENT_SETTING_MASK			GENMASK(5, 0)
@@ -108,6 +110,9 @@
 
 #define FLOAT_VOLTAGE_CFG				0x70
 #define FLOAT_VOLTAGE_SETTING_MASK			GENMASK(7, 0)
+
+#define SMB5_ADC_RECHG_MSB_CFG				0x7E
+#define SMB5_ADC_RECHG_LSB_CFG				0x7F
 
 #define FG_UPDATE_CFG_2_SEL				0x7D
 #define SOC_LT_OTG_THRESH_SEL_BIT			BIT(3)
@@ -409,6 +414,9 @@
 #define SMB5_ICL_MAX_UA					5000000
 #define SMB5_FCC_BOOT_SAFE_UA				2400000
 #define SMB5_FLOAT_VOLTAGE_MAX_UV			4790000
+/* Charging restarts this far below the float voltage. */
+#define SMB5_RECHARGE_DROP_UV				100000
+#define SMB5_VBAT_ADC_STEP_NV				194637
 #define SMB5_DCP_ICL_UA					2000000
 #define SMB5_PANEL_ON_ICL_UA				2000000
 #define SMB5_PANEL_WARM_ICL_UA				1500000
@@ -1918,9 +1926,25 @@ static int smb5_write_fcc_locked(struct smb_chip *chip, unsigned int ua)
 
 static int smb5_write_fv_locked(struct smb_chip *chip, unsigned int uv)
 {
-	uv = clamp_t(unsigned int, uv, SMB5_FLOAT_VOLTAGE_MIN_UV, chip->max_fv_uv);
-	return smb5_write_charge_reg(chip, FLOAT_VOLTAGE_CFG, FLOAT_VOLTAGE_SETTING_MASK,
-				     (uv - SMB5_FLOAT_VOLTAGE_MIN_UV) / SMB5_FLOAT_VOLTAGE_STEP_UV);
+	const unsigned int fv_uv = clamp_t(unsigned int, uv, SMB5_FLOAT_VOLTAGE_MIN_UV,
+					   chip->max_fv_uv);
+	const u16 rechg = mult_frac(fv_uv - SMB5_RECHARGE_DROP_UV, 1000, SMB5_VBAT_ADC_STEP_NV);
+	const struct smb_init_register regs[] = {
+		{ FLOAT_VOLTAGE_CFG, FLOAT_VOLTAGE_SETTING_MASK,
+		  (fv_uv - SMB5_FLOAT_VOLTAGE_MIN_UV) / SMB5_FLOAT_VOLTAGE_STEP_UV },
+		{ SMB5_ADC_RECHG_MSB_CFG, GENMASK(7, 0), rechg >> 8 },
+		{ SMB5_ADC_RECHG_LSB_CFG, GENMASK(7, 0), rechg & GENMASK(7, 0) },
+		{ CHGR_CFG2, SMB5_RECHG_SOURCE_MASK, SMB5_RECHG_VBAT },
+	};
+	unsigned int i;
+	int ret;
+
+	for (i = 0; i < ARRAY_SIZE(regs); i++) {
+		ret = smb5_write_charge_reg(chip, regs[i].addr, regs[i].mask, regs[i].val);
+		if (ret)
+			return ret;
+	}
+	return 0;
 }
 
 #if IS_REACHABLE(CONFIG_BATTERY_BQ27XXX)
