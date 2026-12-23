@@ -756,6 +756,16 @@ static int thermal_instance_add(struct thermal_instance *new_instance,
 	return 0;
 }
 
+/* Vendor GPU maps count back from the slowest available OPP. */
+static u32 thermal_cooling_offset(unsigned long state, unsigned long max_state)
+{
+	if (state > max_state && state < THERMAL_MAX_LIMIT &&
+	    THERMAL_MAX_LIMIT - state <= max_state)
+		return THERMAL_MAX_LIMIT - state;
+
+	return 0;
+}
+
 /**
  * thermal_bind_cdev_to_trip - bind a cooling device to a thermal zone
  * @tz:		pointer to struct thermal_zone_device
@@ -776,7 +786,7 @@ static int thermal_bind_cdev_to_trip(struct thermal_zone_device *tz,
 {
 	struct thermal_instance *dev;
 	bool lower_max_limit, upper_no_limit;
-	u32 upper_offset = 0;
+	u32 lower_offset, upper_offset;
 	int result;
 
 	/* lower default 0, upper default max_state */
@@ -786,12 +796,11 @@ static int thermal_bind_cdev_to_trip(struct thermal_zone_device *tz,
 	else if (lower_max_limit)
 		cool_spec->lower = cdev->max_state;
 
-	/* Vendor GPU maps count back from the slowest available OPP. */
-	if (cool_spec->upper > cdev->max_state &&
-	    cool_spec->upper < THERMAL_MAX_LIMIT &&
-	    THERMAL_MAX_LIMIT - cool_spec->upper <= cdev->max_state)
-		upper_offset = THERMAL_MAX_LIMIT - cool_spec->upper;
+	lower_offset = thermal_cooling_offset(cool_spec->lower, cdev->max_state);
+	if (lower_offset)
+		cool_spec->lower = cdev->max_state - lower_offset;
 
+	upper_offset = thermal_cooling_offset(cool_spec->upper, cdev->max_state);
 	upper_no_limit = cool_spec->upper == THERMAL_NO_LIMIT ||
 			 cool_spec->upper == THERMAL_MAX_LIMIT;
 	if (upper_no_limit || upper_offset)
@@ -809,6 +818,7 @@ static int thermal_bind_cdev_to_trip(struct thermal_zone_device *tz,
 	dev->upper = cool_spec->upper;
 	dev->lower_max_limit = lower_max_limit;
 	dev->upper_no_limit = upper_no_limit;
+	dev->lower_offset = lower_offset;
 	dev->upper_offset = upper_offset;
 	dev->lower = cool_spec->lower;
 	dev->target = THERMAL_NO_TARGET;
@@ -1214,6 +1224,8 @@ void thermal_cooling_device_update(struct thermal_cooling_device *cdev)
 			ti->upper = cdev->max_state - ti->upper_offset;
 		else if (ti->upper_no_limit || ti->upper_offset || ti->upper > cdev->max_state)
 			ti->upper = cdev->max_state;
+		if (ti->lower_offset && ti->lower_offset <= cdev->max_state)
+			ti->lower = cdev->max_state - ti->lower_offset;
 		if (ti->lower_max_limit || ti->lower > ti->upper)
 			ti->lower = ti->upper;
 
