@@ -57,7 +57,7 @@ struct wcn3990_slim {
 	struct device_node *bt_power;
 	struct mutex lock; /* Serializes stream state and port programming. */
 	struct wcn3990_path paths[2];
-	bool feedback;
+	bool feedback; /* The A2DP HAL needs the control; all channels are untyped. */
 };
 
 static int wcn3990_read_revision(struct wcn3990_slim *wcn)
@@ -192,9 +192,6 @@ static int wcn3990_prepare_path(struct wcn3990_slim *wcn, enum wcn3990_dai_id id
 	if (!path->stream || !path->channel || !path->rate)
 		return -EINVAL;
 
-	if (path->rate <= 16000 && (playback || !wcn->feedback))
-		cfg.data_format = SLIM_CH_DATA_FMT_LPCM_AUDIO;
-
 	if (!wcn3990_prepared(wcn)) {
 		ret = wcn3990_read_revision(wcn);
 		if (ret)
@@ -216,9 +213,6 @@ static int wcn3990_prepare_path(struct wcn3990_slim *wcn, enum wcn3990_dai_id id
 		goto disable_port;
 	}
 
-	/* A2DP feedback applies to one TX stream, never the following SCO call. */
-	if (!playback)
-		wcn->feedback = false;
 	path->prepared = true;
 	return 0;
 
@@ -273,8 +267,6 @@ static void wcn3990_shutdown(struct snd_pcm_substream *substream, struct snd_soc
 		slim_stream_free(path->stream);
 		path->stream = NULL;
 	}
-	if (dai->id == WCN3990_DAI_TX)
-		wcn->feedback = false;
 	path->rate = 0;
 }
 
