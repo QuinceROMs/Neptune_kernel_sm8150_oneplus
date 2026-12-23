@@ -1908,19 +1908,9 @@ static struct drm_property *dpu_plane_find_property(struct drm_device *dev,
 	return NULL;
 }
 
-static bool dpu_plane_is_vig(struct drm_plane *plane, struct dpu_kms *kms)
+static u32 dpu_plane_sspp_type(struct drm_plane *plane, struct dpu_kms *kms)
 {
-	struct dpu_plane *pdpu = to_dpu_plane(plane);
-
-	if (pdpu->pipe != SSPP_NONE) {
-		struct dpu_hw_sspp *pipe_hw = dpu_rm_get_sspp(&kms->rm, pdpu->pipe);
-
-		return pipe_hw && pipe_hw->cap &&
-		       pipe_hw->cap->type == SSPP_TYPE_VIG;
-	}
-
-	return plane->index < kms->catalog->sspp_count &&
-	       kms->catalog->sspp[plane->index].type == SSPP_TYPE_VIG;
+	return dpu_rm_get_sspp(&kms->rm, to_dpu_plane(plane)->pipe)->cap->type;
 }
 
 int dpu_plane_create_legacy_properties(struct dpu_kms *kms)
@@ -2067,7 +2057,7 @@ static int dpu_plane_attach_legacy_caps(struct drm_plane *plane, struct dpu_kms 
 	};
 	struct drm_property_blob *blob;
 	char *data __free(kfree) = kmalloc(PAGE_SIZE, GFP_KERNEL);
-	bool is_vig = dpu_plane_is_vig(plane, kms);
+	bool is_vig = dpu_plane_sspp_type(plane, kms) == SSPP_TYPE_VIG;
 	bool first = true;
 	struct seq_buf info;
 	unsigned int i, j;
@@ -2214,7 +2204,7 @@ static struct drm_plane *dpu_plane_init_common(struct drm_device *dev,
 	if (kms->fb_translation_mode)
 		drm_object_attach_property(&plane->base, kms->fb_translation_mode, 0);
 	if (kms->legacy_capabilities) {
-		if (dpu_plane_is_vig(plane, kms)) {
+		if (dpu_plane_sspp_type(plane, kms) == SSPP_TYPE_VIG) {
 			pdpu->legacy_scaler_v2 = dpu_plane_find_property(dev, "scaler_v2");
 			pdpu->legacy_csc_v1 = dpu_plane_find_property(dev, "csc_v1");
 			if (pdpu->legacy_scaler_v2)

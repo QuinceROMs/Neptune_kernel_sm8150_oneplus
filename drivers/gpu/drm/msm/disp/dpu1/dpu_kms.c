@@ -942,6 +942,8 @@ static int _dpu_kms_drm_obj_init(struct dpu_kms *dpu_kms, u32 hw_version)
 	}
 
 	if (oneplus_sm8150_machine()) {
+		/* The SDE composer assigns the pipes itself. */
+		dpu_use_virtual_planes = false;
 		dev->mode_config.extra_mode_flags |= DRM_MODE_FLAG_CMD_MODE_PANEL;
 		dpu_kms->legacy_capabilities =
 			drm_property_create(dev, DRM_MODE_PROP_IMMUTABLE |
@@ -976,8 +978,8 @@ static int _dpu_kms_drm_obj_init(struct dpu_kms *dpu_kms, u32 hw_version)
 	for (i = 0; i < catalog->sspp_count; i++) {
 		enum drm_plane_type type;
 
-		if ((catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR))
-			&& cursor_planes_idx < max_crtc_count)
+		if ((catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR)) &&
+		    !dpu_kms->legacy_capabilities && cursor_planes_idx < max_crtc_count)
 			type = DRM_PLANE_TYPE_CURSOR;
 		else if (primary_planes_idx < max_crtc_count)
 			type = DRM_PLANE_TYPE_PRIMARY;
