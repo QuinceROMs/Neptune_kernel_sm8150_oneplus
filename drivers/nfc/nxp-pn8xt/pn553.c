@@ -231,12 +231,12 @@ static __poll_t pn553_poll(struct file *file, poll_table *wait)
 		return EPOLLERR | EPOLLHUP;
 
 	/*
-	 * The legacy PN553 transport waits for data in read(). Its HAL
-	 * treats repeated select timeouts as controller failures even
-	 * when no command is pending. Keep readiness polling for nq-nci
-	 * and nonblocking readers.
+	 * The NXP HAL opens either node for blocking reads and waits for
+	 * data in read(). It treats select timeouts as controller failures
+	 * even when no command is pending. Keep readiness polling for
+	 * nonblocking readers.
 	 */
-	if (!(file->f_flags & O_NONBLOCK) && iminor(file_inode(file)) == nfc->miscdev.minor)
+	if (!(file->f_flags & O_NONBLOCK))
 		return DEFAULT_POLLMASK;
 
 	level = gpiod_get_value_cansleep(nfc->irq_gpio);
