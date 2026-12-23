@@ -4858,6 +4858,53 @@
 
 				status = "disabled";
 			};
+
+			mdss_rot: rotator@aea8800 {
+				compatible = "qcom,sm8150-sde-rotator";
+				reg = <0 0x0aea8800 0 0x600>,
+				      <0 0x0aeb8000 0 0x3000>;
+				reg-names = "rot", "vbif";
+
+				interrupt-parent = <&mdss>;
+				interrupts = <2>;
+
+				clocks = <&dispcc DISP_CC_MDSS_ROT_CLK>,
+					 <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+				clock-names = "core", "vsync";
+
+				interconnects = <&mmss_noc MASTER_ROTATOR 0 &mc_virt SLAVE_EBI_CH0 0>,
+						<&gem_noc MASTER_AMPSS_M0 0 &config_noc SLAVE_DISPLAY_CFG 0>;
+				interconnect-names = "rot-mem", "cpu-cfg";
+
+				iommus = <&apps_smmu 0x2040 0x0>;
+
+				operating-points-v2 = <&rot_opp_table>;
+				power-domains = <&rpmhpd SM8150_MMCX>;
+
+				rot_opp_table: opp-table {
+					compatible = "operating-points-v2";
+
+					opp-171428571 {
+						opp-hz = /bits/ 64 <171428571>;
+						required-opps = <&rpmhpd_opp_low_svs>;
+					};
+
+					opp-300000000 {
+						opp-hz = /bits/ 64 <300000000>;
+						required-opps = <&rpmhpd_opp_svs>;
+					};
+
+					opp-345000000 {
+						opp-hz = /bits/ 64 <345000000>;
+						required-opps = <&rpmhpd_opp_svs_l1>;
+					};
+
+					opp-460000000 {
+						opp-hz = /bits/ 64 <460000000>;
+						required-opps = <&rpmhpd_opp_nom>;
+					};
+				};
+			};
 		};
 
 		dispcc: clock-controller@af00000 {
