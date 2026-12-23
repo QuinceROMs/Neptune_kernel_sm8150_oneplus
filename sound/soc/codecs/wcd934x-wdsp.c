@@ -92,9 +92,6 @@ static int wcd_dsp_apply(struct regmap *map, const struct wcd_dsp_reg *seq,
 static int wcd_dsp_enable_fll(struct regmap *map)
 {
 	static const struct wcd_dsp_reg init[] = {
-		{ WCD934X_CODEC_CPR_SVS_CX_VDD, 0xff, 0x7c },
-		{ WCD934X_CODEC_CPR_SVS2_CX_VDD, 0xff, 0x58 },
-		{ WCD934X_CODEC_CPR_SVS2_MIN_CX_VDD, 0xff, 0x2c },
 		{ WCD934X_CPE_SS_PWR_SYS_PSTATE_CTL_0, 0x01, 0x01 },
 		{ WCD934X_CPE_SS_CPAR_CTL, 0x04, 0x00 },
 		{ WCD934X_CPE_SS_CPE_CTL, 0x07, 0x00 },
