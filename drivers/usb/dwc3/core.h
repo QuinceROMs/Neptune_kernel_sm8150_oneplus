@@ -1067,6 +1067,9 @@ struct dwc3_glue_ops {
  *		- USBPHY_INTERFACE_MODE_UTMI
  *		- USBPHY_INTERFACE_MODE_UTMIW
  * @role_sw: usb_role_switch handle
+ * @role_lock: serializes role requests with changes of @data_disabled
+ * @requested_role: last role requested through @role_sw
+ * @data_disabled: both roles are off until userspace allows USB data again
  * @role_switch_default_mode: default operation mode of controller while
  *			usb role is USB_ROLE_NONE.
  * @usb_psy: pointer to power supply interface.
@@ -1268,6 +1271,9 @@ struct dwc3 {
 	struct notifier_block	edev_nb;
 	enum usb_phy_interface	hsphy_mode;
 	struct usb_role_switch	*role_sw;
+	struct mutex		role_lock;
+	enum usb_role		requested_role;
+	bool			data_disabled;
 	enum usb_dr_mode	role_switch_default_mode;
 
 	struct power_supply	*usb_psy;
@@ -1736,6 +1742,7 @@ void dwc3_otg_init(struct dwc3 *dwc);
 void dwc3_otg_exit(struct dwc3 *dwc);
 void dwc3_otg_update(struct dwc3 *dwc, bool ignore_idstatus);
 void dwc3_otg_host_init(struct dwc3 *dwc);
+void dwc3_set_data_enabled(struct dwc3 *dwc, bool enable);
 #else
 static inline int dwc3_drd_init(struct dwc3 *dwc)
 { return 0; }
@@ -1748,6 +1755,8 @@ static inline void dwc3_otg_exit(struct dwc3 *dwc)
 static inline void dwc3_otg_update(struct dwc3 *dwc, bool ignore_idstatus)
 { }
 static inline void dwc3_otg_host_init(struct dwc3 *dwc)
+{ }
+static inline void dwc3_set_data_enabled(struct dwc3 *dwc, bool enable)
 { }
 #endif
 

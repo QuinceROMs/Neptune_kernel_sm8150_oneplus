@@ -20,6 +20,7 @@
 #include <linux/oneplus/guacamole.h>
 #include <linux/platform_device.h>
 #include <linux/phy/phy.h>
+#include <linux/string_choices.h>
 #include <linux/sysfs.h>
 #include <linux/usb/of.h>
 #include <linux/reset.h>
@@ -1107,6 +1108,64 @@ static int __maybe_unused dwc3_qcom_runtime_resume(struct device *dev)
 	return dwc3_qcom_resume(qcom);
 }
 
+static ssize_t usb_data_enabled_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	struct dwc3_qcom *qcom = dev_get_drvdata(dev);
+	struct device *core = &qcom->dwc3->dev;
+	struct dwc3 *dwc;
+
+	guard(device)(core);
+	dwc = dev_get_drvdata(core);
+	if (!dwc)
+		return -ENODEV;
+
+	return sysfs_emit(buf, "%s\n", str_enabled_disabled(!dwc->data_disabled));
+}
+
+static ssize_t usb_data_enabled_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct dwc3_qcom *qcom = dev_get_drvdata(dev);
+	struct device *core = &qcom->dwc3->dev;
+	struct dwc3 *dwc;
+	bool enable;
+	int ret;
+
+	ret = kstrtobool(buf, &enable);
+	if (ret)
+		return ret;
+
+	guard(device)(core);
+	dwc = dev_get_drvdata(core);
+	if (!dwc)
+		return -ENODEV;
+
+	dwc3_set_data_enabled(dwc, enable);
+	return count;
+}
+static DEVICE_ATTR_RW(usb_data_enabled);
+
+static struct attribute *dwc3_qcom_attrs[] = {
+	&dev_attr_usb_data_enabled.attr,
+	NULL
+};
+
+static umode_t dwc3_qcom_attr_visible(struct kobject *kobj,
+				      struct attribute *attr, int n)
+{
+	struct dwc3_qcom *qcom = dev_get_drvdata(kobj_to_dev(kobj));
+
+	return qcom->use_role_switch ? attr->mode : 0;
+}
+
+static const struct attribute_group dwc3_qcom_group = {
+	.attrs		= dwc3_qcom_attrs,
+	.is_visible	= dwc3_qcom_attr_visible,
+};
+__ATTRIBUTE_GROUPS(dwc3_qcom);
+
 static const struct dev_pm_ops dwc3_qcom_dev_pm_ops = {
 	SET_SYSTEM_SLEEP_PM_OPS(dwc3_qcom_pm_suspend, dwc3_qcom_pm_resume)
 	SET_RUNTIME_PM_OPS(dwc3_qcom_runtime_suspend, dwc3_qcom_runtime_resume,
@@ -1125,6 +1184,7 @@ static struct platform_driver dwc3_qcom_driver = {
 	.driver		= {
 		.name	= "dwc3-qcom-legacy",
 		.pm	= &dwc3_qcom_dev_pm_ops,
+		.dev_groups	= dwc3_qcom_groups,
 		.of_match_table	= dwc3_qcom_of_match,
 		.probe_type	= PROBE_PREFER_ASYNCHRONOUS,
 	},
