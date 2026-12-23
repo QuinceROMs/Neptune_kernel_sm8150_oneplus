@@ -404,8 +404,8 @@ spi_gsi_callback_result(void *cb, const struct dmaengine_result *result)
 	struct spi_controller *spi = cb;
 	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
 
-	spi->cur_msg->status = -EIO;
 	if (result->result != DMA_TRANS_NOERROR) {
+		spi->cur_msg->status = -EIO;
 		dev_err(&spi->dev, "DMA txn failed: %d\n", result->result);
 		trace_geni_se_regs(&mas->se);
 		spi_finalize_current_transfer(spi);
@@ -413,9 +413,9 @@ spi_gsi_callback_result(void *cb, const struct dmaengine_result *result)
 	}
 
 	if (!result->residue) {
-		spi->cur_msg->status = 0;
 		dev_dbg(&spi->dev, "DMA txn completed\n");
 	} else {
+		spi->cur_msg->status = -EIO;
 		dev_err(&spi->dev, "DMA xfer has pending: %d\n", result->residue);
 		trace_geni_se_regs(&mas->se);
 	}
