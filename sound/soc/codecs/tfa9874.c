@@ -16,7 +16,6 @@
 #include <linux/unaligned.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
-#include "../qcom/common.h"
 #include "../qcom/qdsp6/q6afe.h"
 #include "../qcom/qdsp6/q6elliptic.h"
 
@@ -873,7 +872,7 @@ static int tfa9874_dai_prepare(struct snd_pcm_substream *substream, struct snd_s
 	}
 	if (receiver) {
 		selected &= BIT(0);
-		if (!selected || !sdm845_guacamole_receiver_powered(rtd->card)) {
+		if (!selected) {
 			ret = -ENODATA;
 			goto powerdown;
 		}
