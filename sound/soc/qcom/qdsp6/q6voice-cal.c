@@ -312,12 +312,12 @@ struct q6voice_calibration *q6voice_cal_map(enum q6voice_mode mode, struct devic
 	return no_free_ptr(cal);
 }
 
-int q6voice_cal_register(enum q6voice_mode mode, struct q6voice_calibration *cal)
+void q6voice_cal_register(enum q6voice_mode mode, struct q6voice_calibration *cal)
 {
 	int i, ret;
 
 	if (!cal)
-		return 0;
+		return;
 	for (i = 0; i < Q6VOICE_CAL_TYPES; i++) {
 		const struct q6voice_cal_protocol *protocol = &q6voice_cal_protocols[i];
 		struct q6voice_cal_record *record = &cal->records[i];
@@ -334,9 +334,9 @@ int q6voice_cal_register(enum q6voice_mode mode, struct q6voice_calibration *cal
 		if (!ret || ret == -ETIMEDOUT)
 			cal->registered |= BIT(i);
 		if (ret)
-			return ret;
+			pr_warn_ratelimited("voice calibration %#x failed: %pe\n", opcode,
+					    ERR_PTR(ret));
 	}
-	return 0;
 }
 
 static int q6voice_cal_deregister(enum q6voice_mode mode, struct q6voice_calibration *cal)
