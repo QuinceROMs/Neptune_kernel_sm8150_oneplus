@@ -687,6 +687,13 @@ static void q6afe_dai_shutdown(struct snd_pcm_substream *substream, struct snd_s
 		dev_err(dai->dev, "fail to close AFE port (%d)\n", ret);
 }
 
+/* The codec releases its channel in hw_free, right after this DAI. */
+static int q6slim_hw_free(struct snd_pcm_substream *substream, struct snd_soc_dai *dai)
+{
+	q6afe_dai_shutdown(substream, dai);
+	return 0;
+}
+
 static int q6afe_bt_dai_prepare(struct snd_pcm_substream *substream, struct snd_soc_dai *dai)
 {
 	struct snd_soc_pcm_runtime *be = snd_soc_substream_to_rtd(substream);
@@ -1269,6 +1276,7 @@ static const struct snd_soc_dai_ops q6slim_ops = {
 	.remove			= msm_dai_q6_dai_remove,
 	.prepare		= q6afe_dai_prepare,
 	.hw_params		= q6slim_hw_params,
+	.hw_free		= q6slim_hw_free,
 	.shutdown		= q6afe_dai_shutdown,
 	.set_channel_map	= q6slim_set_channel_map,
 };
