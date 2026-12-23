@@ -6,6 +6,7 @@
 
 #include "dpu_hwio.h"
 #include "dpu_hw_catalog.h"
+#include "dpu_hw_dspp.h"
 #include "dpu_hw_lm.h"
 #include "dpu_hw_sspp.h"
 #include "dpu_kms.h"
@@ -560,6 +561,151 @@ void dpu_hw_sspp_setup_csc(struct dpu_hw_sspp *ctx,
 	}
 
 	dpu_hw_csc_setup(&ctx->hw, offset, data, csc10);
+}
+
+/* SM8150 VIG 1D LUT 5, sharing its op mode register with the gamut LUT */
+#define SM8150_VIG_LUT_BASE	0x1d00
+#define SM8150_VIG_GAMUT_ENABLE	BIT(0)
+#define SM8150_VIG_IGC_ENABLE	BIT(8)
+#define SM8150_VIG_IGC_SELECT	BIT(9)
+#define SM8150_VIG_IGC_INDEX	(SM8150_VIG_LUT_BASE + 0x1b0)
+#define SM8150_VIG_IGC_DATA(n)	(SM8150_VIG_LUT_BASE + 0x1b4 + (n) * sizeof(u32))
+#define SM8150_VIG_IGC_DITHER	(SM8150_VIG_LUT_BASE + 0x1c0)
+#define SM8150_VIG_UNMULT	0x1ea0
+
+/* SM8150 color block of the first DMA rectangle */
+#define SM8150_DMA_CSC		0x200
+#define SM8150_DMA_CSC_MATRIX(n)	(0x204 + (n) * sizeof(u32))
+#define SM8150_DMA_IGC(n)	(0x400 + (n) * sizeof(u32))
+#define SM8150_DMA_GC(n)	(0x600 + (n) * sizeof(u32))
+#define SM8150_DMA_OPMODE	0x804
+#define SM8150_DMA_UNMULT_ENABLE	BIT(0)
+#define SM8150_DMA_IGC_ENABLE	BIT(1)
+#define SM8150_DMA_GC_ENABLE	BIT(2)
+#define SM8150_DMA_IGC_DITHER	0x808
+
+static u32 dpu_sm8150_igc_dither(const struct dpu_sde_igc *lut)
+{
+	return lut->flags & DPU_SDE_IGC_DITHER_ENABLE ? BIT(4) | (lut->strength & 0xf) : 0;
+}
+
+static void dpu_sm8150_setup_vig_igc(struct dpu_hw_blk_reg_map *hw, const struct dpu_sde_igc *lut)
+{
+	u32 mode = DPU_REG_READ(hw, SM8150_VIG_LUT_BASE);
+	const u32 *channel[] = { lut->c0, lut->c1, lut->c2 };
+	unsigned int i, j;
+
+	for (i = 0; i < ARRAY_SIZE(channel); i++) {
+		DPU_REG_WRITE(hw, SM8150_VIG_IGC_INDEX, 0);
+		for (j = 0; j < ARRAY_SIZE(lut->c0); j += 2)
+			DPU_REG_WRITE(hw, SM8150_VIG_IGC_DATA(i),
+				      (channel[i][j] & GENMASK(9, 0)) |
+				      (channel[i][j + 1] & GENMASK(9, 0)) << 16);
+	}
+
+	DPU_REG_WRITE(hw, SM8150_VIG_IGC_DITHER, dpu_sm8150_igc_dither(lut));
+
+	/* An active LUT is replaced through the other bank. */
+	if (mode & SM8150_VIG_IGC_ENABLE)
+		mode ^= SM8150_VIG_IGC_SELECT;
+	DPU_REG_WRITE(hw, SM8150_VIG_LUT_BASE, mode | SM8150_VIG_IGC_ENABLE);
+}
+
+/*
+ * A pipe keeps its tables, so they are only written if they changed. The enable
+ * bit tells whether they were lost in a power collapse.
+ */
+static bool dpu_sspp_lut_changed(struct dpu_hw_sspp *ctx, enum dpu_sde_plane_lut i,
+				 struct drm_property_blob *lut, bool enabled)
+{
+	return drm_property_replace_blob(&ctx->lut[i], lut) || (lut && !enabled);
+}
+
+static void dpu_sm8150_setup_vig_color(struct dpu_hw_sspp *ctx,
+				       struct drm_property_blob * const *lut, bool unmult)
+{
+	struct drm_property_blob *igc = lut[DPU_SDE_PLANE_IGC];
+	struct drm_property_blob *gamut = lut[DPU_SDE_PLANE_OUT];
+	struct dpu_hw_blk_reg_map *hw = &ctx->hw;
+	u32 mode = DPU_REG_READ(hw, SM8150_VIG_LUT_BASE);
+
+	if (dpu_sspp_lut_changed(ctx, DPU_SDE_PLANE_IGC, igc, mode & SM8150_VIG_IGC_ENABLE)) {
+		if (igc)
+			dpu_sm8150_setup_vig_igc(hw, igc->data);
+		else
+			DPU_REG_WRITE(hw, SM8150_VIG_LUT_BASE,
+				      mode & ~(SM8150_VIG_IGC_ENABLE | SM8150_VIG_IGC_SELECT));
+	}
+
+	if (dpu_sspp_lut_changed(ctx, DPU_SDE_PLANE_OUT, gamut, mode & SM8150_VIG_GAMUT_ENABLE))
+		dpu_sm8150_setup_gamut(hw, SM8150_VIG_LUT_BASE, true, gamut ? gamut->data : NULL);
+
+	DPU_REG_WRITE(hw, SM8150_VIG_UNMULT, unmult);
+}
+
+static void dpu_sm8150_setup_dma_color(struct dpu_hw_sspp *ctx,
+				       struct drm_property_blob * const *lut,
+				       const struct dpu_csc_cfg *csc, bool unmult)
+{
+	struct dpu_hw_blk_reg_map *hw = &ctx->hw;
+	const struct dpu_hw_gc_lut *gc;
+	const struct dpu_sde_igc *igc;
+	u32 active = DPU_REG_READ(hw, SM8150_DMA_OPMODE);
+	u32 mode = active & ~(SM8150_DMA_UNMULT_ENABLE | SM8150_DMA_IGC_ENABLE |
+			      SM8150_DMA_GC_ENABLE);
+	unsigned int i;
+
+	/* All three channels share one table, which the composer passes in c2. */
+	if (dpu_sspp_lut_changed(ctx, DPU_SDE_PLANE_IGC, lut[DPU_SDE_PLANE_IGC],
+				 active & SM8150_DMA_IGC_ENABLE) && lut[DPU_SDE_PLANE_IGC]) {
+		igc = lut[DPU_SDE_PLANE_IGC]->data;
+		for (i = 0; i < ARRAY_SIZE(igc->c2) / 2; i++)
+			DPU_REG_WRITE(hw, SM8150_DMA_IGC(i),
+				      (igc->c2[2 * i] & GENMASK(11, 0)) |
+				      (igc->c2[2 * i + 1] & GENMASK(11, 0)) << 16);
+		DPU_REG_WRITE(hw, SM8150_DMA_IGC_DITHER, dpu_sm8150_igc_dither(igc));
+	}
+
+	/* The gamma table is already in register format. */
+	if (dpu_sspp_lut_changed(ctx, DPU_SDE_PLANE_OUT, lut[DPU_SDE_PLANE_OUT],
+				 active & SM8150_DMA_GC_ENABLE) && lut[DPU_SDE_PLANE_OUT]) {
+		gc = lut[DPU_SDE_PLANE_OUT]->data;
+		for (i = 0; i < 128; i++)
+			DPU_REG_WRITE(hw, SM8150_DMA_GC(i), gc->c2[i]);
+	}
+
+	if (csc) {
+		for (i = 0; i < DPU_CSC_MATRIX_COEFF_SIZE; i += 2)
+			DPU_REG_WRITE(hw, SM8150_DMA_CSC_MATRIX(i / 2),
+				      (csc->csc_mv[i] & GENMASK(12, 0)) |
+				      (i + 1 < DPU_CSC_MATRIX_COEFF_SIZE ?
+				       (csc->csc_mv[i + 1] & GENMASK(12, 0)) << 16 : 0));
+	}
+	DPU_REG_WRITE(hw, SM8150_DMA_CSC, !!csc);
+
+	if (unmult)
+		mode |= SM8150_DMA_UNMULT_ENABLE;
+	if (lut[DPU_SDE_PLANE_IGC])
+		mode |= SM8150_DMA_IGC_ENABLE;
+	if (lut[DPU_SDE_PLANE_OUT])
+		mode |= SM8150_DMA_GC_ENABLE;
+	DPU_REG_WRITE(hw, SM8150_DMA_OPMODE, mode);
+}
+
+/**
+ * dpu_sm8150_sspp_setup_color - program the SDE color processing of a pipe
+ * @ctx: VIG or DMA pipe
+ * @lut: LUT blobs by enum dpu_sde_plane_lut, or NULL to disable a stage
+ * @csc: matrix between the two LUTs of a DMA pipe, or NULL
+ * @unmult: undo premultiplied alpha around the color processing
+ */
+void dpu_sm8150_sspp_setup_color(struct dpu_hw_sspp *ctx, struct drm_property_blob * const *lut,
+				 const struct dpu_csc_cfg *csc, bool unmult)
+{
+	if (ctx->cap->type == SSPP_TYPE_VIG)
+		dpu_sm8150_setup_vig_color(ctx, lut, unmult);
+	else
+		dpu_sm8150_setup_dma_color(ctx, lut, csc, unmult);
 }
 
 static void dpu_hw_sspp_setup_solidfill(struct dpu_sw_pipe *pipe, u32 color)

@@ -88,8 +88,11 @@ struct dpu_sde_gamut {
 	u32 padding;
 };
 
+#define DPU_SM8150_DSPP_GAMUT_BASE	0x1000
+
 int dpu_sde_gamut_validate(const struct dpu_sde_gamut *lut);
-void dpu_sm8150_setup_gamut(struct dpu_hw_dspp *dspp, const struct dpu_sde_gamut *lut);
+void dpu_sm8150_setup_gamut(struct dpu_hw_blk_reg_map *hw, u32 base, bool has_17b,
+			    const struct dpu_sde_gamut *lut);
 
 /**
  * struct dpu_hw_dspp_ops - interface to the dspp hardware driver functions
