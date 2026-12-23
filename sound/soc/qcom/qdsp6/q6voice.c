@@ -633,6 +633,8 @@ static int q6voice_configure_cvp(enum q6voice_mode mode, const struct q6voice_ro
 static int q6voice_apply_control(enum q6voice_mode mode, enum q6voice_control control,
 				 const struct q6voice_setting *setting)
 {
+	int ret;
+
 	if (control == Q6VOICE_RX_GAIN) {
 		const struct {
 			__le16 direction;
@@ -643,18 +645,21 @@ static int q6voice_apply_control(enum q6voice_mode mode, enum q6voice_control co
 			cpu_to_le32(setting->value), cpu_to_le16(setting->ramp),
 		};
 
-		return q6voice_command(mode, Q6VOICE_CVP, VSS_IVOLUME_CMD_SET_STEP,
-				       &gain, sizeof(gain));
+		ret = q6voice_command(mode, Q6VOICE_CVP, VSS_IVOLUME_CMD_SET_STEP,
+				      &gain, sizeof(gain));
+	} else {
+		const __le16 mute[] = {
+			cpu_to_le16(control == Q6VOICE_RX_DEVICE_MUTE ?
+				    VSS_IVOLUME_DIRECTION_RX : VSS_IVOLUME_DIRECTION_TX),
+			cpu_to_le16(setting->value), cpu_to_le16(setting->ramp),
+		};
+
+		ret = q6voice_command(mode, control == Q6VOICE_TX_MUTE ? Q6VOICE_CVS : Q6VOICE_CVP,
+				      VSS_IVOLUME_CMD_MUTE_V2, mute, sizeof(mute));
 	}
 
-	const __le16 mute[] = {
-		cpu_to_le16(control == Q6VOICE_RX_DEVICE_MUTE ?
-			    VSS_IVOLUME_DIRECTION_RX : VSS_IVOLUME_DIRECTION_TX),
-		cpu_to_le16(setting->value), cpu_to_le16(setting->ramp),
-	};
-
-	return q6voice_command(mode, control == Q6VOICE_TX_MUTE ? Q6VOICE_CVS : Q6VOICE_CVP,
-			       VSS_IVOLUME_CMD_MUTE_V2, mute, sizeof(mute));
+	/* The DSP refuses to repeat the level it already has. */
+	return ret == -EALREADY ? 0 : ret;
 }
 
 int q6voice_get_control(enum q6voice_control control, long value[3])
