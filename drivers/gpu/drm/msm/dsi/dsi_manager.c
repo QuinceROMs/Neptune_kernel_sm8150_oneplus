@@ -504,21 +504,44 @@ const char *msm_dsi_oneplus_panel_name(const struct device_node *np)
 	return NULL;
 }
 
-static void dsi_mgr_put_connector_capabilities(struct drm_device *dev, void *data)
+static void dsi_mgr_put_blob(struct drm_device *dev, void *data)
 {
 	drm_property_blob_put(data);
+}
+
+static int dsi_mgr_attach_blob(struct drm_connector *connector, const char *name,
+			       const void *data, size_t len)
+{
+	struct drm_device *dev = connector->dev;
+	struct drm_property_blob *blob;
+	struct drm_property *property;
+	int ret;
+
+	property = drm_property_create(dev, DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
+				       name, 0);
+	if (!property)
+		return -ENOMEM;
+
+	blob = drm_property_create_blob(dev, len, data);
+	if (IS_ERR(blob))
+		return PTR_ERR(blob);
+
+	ret = drmm_add_action_or_reset(dev, dsi_mgr_put_blob, blob);
+	if (ret)
+		return ret;
+
+	drm_object_attach_property(&connector->base, property, blob->base.id);
+
+	return 0;
 }
 
 static int dsi_mgr_attach_panel_capabilities(struct msm_dsi *msm_dsi,
 					     struct drm_connector *connector,
 					     const char *name)
 {
-	struct drm_device *dev = connector->dev;
-	struct drm_property_blob *blob;
-	struct drm_property *property;
 	char info[128];
 	const char *mode;
-	int len, ret;
+	int len;
 
 	/* The Android composer reads the primary display role from this blob. */
 	mode = msm_dsi_host_get_mode_flags(msm_dsi->host) & MIPI_DSI_MODE_VIDEO ?
@@ -526,22 +549,37 @@ static int dsi_mgr_attach_panel_capabilities(struct msm_dsi *msm_dsi,
 	len = scnprintf(info, sizeof(info), "display type=primary\n"
 			"panel name=%s\npanel mode=%s\n", name, mode);
 
-	property = drm_property_create(dev, DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
-				       "capabilities", 0);
-	if (!property)
-		return -ENOMEM;
+	return dsi_mgr_attach_blob(connector, "capabilities", info, len);
+}
 
-	blob = drm_property_create_blob(dev, len, info);
-	if (IS_ERR(blob))
-		return PTR_ERR(blob);
+/* Chromaticities are in units of 0.00002, luminances in units of 0.0001 nit. */
+struct dsi_panel_hdr {
+	u32 enabled;
+	u32 white_red_green_blue[8];
+	u32 peak_luminance;
+	u32 black_level;
+};
 
-	ret = drmm_add_action_or_reset(dev, dsi_mgr_put_connector_capabilities, blob);
-	if (ret)
-		return ret;
+static int dsi_mgr_attach_panel_hdr(struct drm_connector *connector,
+				    const struct device_node *np)
+{
+	struct dsi_panel_hdr hdr = {
+		.enabled = 1,
+		.white_red_green_blue = {
+			15635, 16450, 34000, 16000, 13250, 34500, 7500, 3000
+		},
+		.peak_luminance = 5400000,
+		.black_level = 2000,
+	};
 
-	drm_object_attach_property(&connector->base, property, blob->base.id);
+	if (of_device_is_compatible(np, "samsung,sofef03f-oneplus-7t")) {
+		hdr.peak_luminance = 6800000;
+	} else if (of_device_is_compatible(np, "samsung,s6e3fc2x01-oneplus-7")) {
+		hdr.peak_luminance = 8000000;
+		hdr.black_level = 5;
+	}
 
-	return 0;
+	return dsi_mgr_attach_blob(connector, "hdr_properties", &hdr, sizeof(hdr));
 }
 
 struct dsi_panel_topology {
@@ -686,6 +724,10 @@ int msm_dsi_manager_connector_init(struct msm_dsi *msm_dsi,
 		return 0;
 
 	ret = dsi_mgr_attach_panel_capabilities(msm_dsi, connector, name);
+	if (ret)
+		return ret;
+
+	ret = dsi_mgr_attach_panel_hdr(connector, panel_bridge->of_node);
 	if (ret || msm_dsi_is_bonded_dsi(msm_dsi))
 		return ret;
 

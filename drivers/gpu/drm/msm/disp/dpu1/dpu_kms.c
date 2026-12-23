@@ -843,6 +843,8 @@ static struct drm_property_blob *dpu_kms_legacy_crtc_caps(struct dpu_kms *kms,
 			"UBWC highest banking bit=2\n"
 			"UBWC swizzle=0\n"
 			"has_src_split=%u\n"
+			"has_hdr=1\n"
+			"smart_dma_rev=smart_dma_v2p5\n"
 			"max_bandwidth_low=%llu\n"
 			"max_bandwidth_high=%llu\n"
 			"min_core_ib=%llu\n"
