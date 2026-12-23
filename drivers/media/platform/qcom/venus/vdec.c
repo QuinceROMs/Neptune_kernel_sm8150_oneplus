@@ -244,7 +244,7 @@ vdec_try_fmt_common(struct venus_inst *inst, struct v4l2_format *f)
 	}
 
 	if (inst->core->msm_vidc) {
-		venus_msm_raw_layout(pixmp);
+		venus_msm_raw_layout(inst, pixmp);
 		pixmp->pixelformat = venus_msm_pixel_format(pixmp->pixelformat, false);
 	}
 
@@ -1628,6 +1628,8 @@ static void vdec_buf_cleanup(struct vb2_buffer *vb)
 	struct venus_inst *inst = vb2_get_drv_priv(vb->vb2_queue);
 	struct vb2_v4l2_buffer *vbuf = to_vb2_v4l2_buffer(vb);
 	struct venus_buffer *buf = to_venus_buffer(vbuf);
+
+	venus_msm_unmap_extradata(vb);
 
 	mutex_lock(&inst->lock);
 	if (vb->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {

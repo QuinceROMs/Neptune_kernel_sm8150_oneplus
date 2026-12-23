@@ -1310,6 +1310,18 @@ pkt_session_set_property_4xx(struct hfi_session_set_property_pkt *pkt,
 		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*color);
 		break;
 	}
+	case HFI_PROPERTY_PARAM_INDEX_EXTRADATA:
+	case HFI_PROPERTY_PARAM_VDEC_STREAM_USERDATA_EXTRADATA:
+	case HFI_PROPERTY_PARAM_VUI_DISPLAY_INFO_EXTRADATA:
+	case HFI_PROPERTY_PARAM_VDEC_VPX_COLORSPACE_EXTRADATA:
+	case HFI_PROPERTY_PARAM_VDEC_MASTERING_DISPLAY_SEI_EXTRADATA:
+	case HFI_PROPERTY_PARAM_VDEC_CONTENT_LIGHT_SEI_EXTRADATA: {
+		struct hfi_index_extradata_config *in = pdata, *config = prop_data;
+
+		*config = *in;
+		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*config);
+		break;
+	}
 
 	case HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8: {
 		struct hfi_h264_8x8_transform *in = pdata, *tm = prop_data;

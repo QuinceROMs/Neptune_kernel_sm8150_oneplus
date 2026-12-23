@@ -15,6 +15,7 @@ struct v4l2_pix_format_mplane;
 struct v4l2_requestbuffers;
 struct venus_inst;
 struct video_device;
+struct vb2_buffer;
 struct vb2_queue;
 
 #define VIDC_MSM_EVENT_BASE		(V4L2_EVENT_PRIVATE_START + 0x1000)
@@ -53,6 +54,7 @@ struct vb2_queue;
 #define VIDC_MSM_CID_REQUEST_IFRAME	(VIDC_MSM_CID_BASE + 8)
 #define VIDC_MSM_CID_AUD		(VIDC_MSM_CID_BASE + 14)
 #define VIDC_MSM_CID_SECURE		(VIDC_MSM_CID_BASE + 16)
+#define VIDC_MSM_CID_EXTRADATA		(VIDC_MSM_CID_BASE + 17)
 #define VIDC_MSM_CID_VUI_TIMING		(VIDC_MSM_CID_BASE + 19)
 #define VIDC_MSM_CID_VP8_PROFILE_LEVEL	(VIDC_MSM_CID_BASE + 20)
 #define VIDC_MSM_CID_STREAM_OUTPUT_MODE	(VIDC_MSM_CID_BASE + 22)
@@ -78,6 +80,13 @@ struct vb2_queue;
 #define VIDC_MSM_CID_CONCEAL_COLOR_10BIT	(VIDC_MSM_CID_BASE + 110)
 #define VIDC_MSM_CID_BITRATE_SAVINGS	(VIDC_MSM_CID_BASE + 131)
 
+#define VIDC_MSM_EXTRADATA_STREAM_USERDATA	17
+#define VIDC_MSM_EXTRADATA_OUTPUT_CROP		25
+#define VIDC_MSM_EXTRADATA_DISPLAY_COLOUR_SEI	26
+#define VIDC_MSM_EXTRADATA_CONTENT_LIGHT_SEI	27
+#define VIDC_MSM_EXTRADATA_VUI_DISPLAY		29
+#define VIDC_MSM_EXTRADATA_VPX_COLORSPACE	30
+
 #define VIDC_MSM_HEVC_LEVEL_UNKNOWN	26
 #define VIDC_MSM_H264_LEVEL_UNKNOWN	18
 
@@ -100,7 +109,10 @@ void venus_msm_event(struct venus_inst *inst, u32 type, const u32 *data, size_t 
 int venus_msm_flush(struct venus_inst *inst, u32 flags);
 u32 venus_msm_pixel_format(u32 pixfmt, bool to_native);
 void venus_msm_enum_format(struct v4l2_fmtdesc *f);
-void venus_msm_raw_layout(struct v4l2_pix_format_mplane *pixmp);
+void venus_msm_raw_layout(struct venus_inst *inst, struct v4l2_pix_format_mplane *pixmp);
+u32 venus_msm_extradata_size(struct venus_inst *inst);
+int venus_msm_map_extradata(struct vb2_buffer *vb);
+void venus_msm_unmap_extradata(struct vb2_buffer *vb);
 u32 venus_msm_buffer_flags(u32 flags, u32 hfi_flags);
 int venus_msm_session_properties(struct venus_inst *inst);
 int venus_msm_session_control(struct venus_inst *inst, u32 id, u32 value);

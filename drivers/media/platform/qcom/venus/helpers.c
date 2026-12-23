@@ -145,6 +145,7 @@ static void free_dpb_buf(struct venus_inst *inst, struct intbuf *buf)
 
 int venus_helper_queue_dpb_bufs(struct venus_inst *inst)
 {
+	u32 extradata_size = venus_msm_extradata_size(inst);
 	struct intbuf *buf, *next;
 	unsigned int dpb_size = 0;
 	int ret = 0;
@@ -158,15 +159,19 @@ int venus_helper_queue_dpb_bufs(struct venus_inst *inst)
 		struct hfi_frame_data fdata;
 
 		memset(&fdata, 0, sizeof(fdata));
-		fdata.alloc_len = buf->size;
+		fdata.alloc_len = buf->size - extradata_size;
 		fdata.device_addr = buf->da;
 		fdata.buffer_type = buf->type;
+		if (extradata_size) {
+			fdata.extradata_addr = buf->da + fdata.alloc_len;
+			fdata.extradata_size = extradata_size;
+		}
 
 		if (buf->owned_by == FIRMWARE)
 			continue;
 
 		/* free buffer from previous sequence which was released later */
-		if (dpb_size > buf->size) {
+		if (dpb_size + extradata_size > buf->size) {
 			free_dpb_buf(inst, buf);
 			continue;
 		}
@@ -243,7 +248,7 @@ int venus_helper_alloc_dpb_bufs(struct venus_inst *inst)
 		}
 
 		buf->type = buftype;
-		buf->size = dpb_size;
+		buf->size = dpb_size + venus_msm_extradata_size(inst);
 		ret = alloc_internal_buf(inst, buf);
 		if (ret)
 			goto fail;
@@ -656,6 +661,8 @@ session_process_buf(struct venus_inst *inst, struct vb2_v4l2_buffer *vbuf)
 			fdata.buffer_type = inst->opb_buftype;
 		fdata.filled_len = 0;
 		fdata.offset = 0;
+		fdata.extradata_addr = buf->extradata_addr;
+		fdata.extradata_size = venus_msm_extradata_size(inst);
 	}
 
 	ret = hfi_session_process_buf(inst, &fdata);
@@ -1754,6 +1761,9 @@ int venus_helper_vb2_buf_prepare(struct vb2_buffer *vb)
 			return ret;
 	}
 
+	if (V4L2_TYPE_IS_CAPTURE(vb->type) && inst->msm_extradata)
+		return venus_msm_map_extradata(vb);
+
 	return 0;
 }
 EXPORT_SYMBOL_GPL(venus_helper_vb2_buf_prepare);
@@ -1761,6 +1771,8 @@ EXPORT_SYMBOL_GPL(venus_helper_vb2_buf_prepare);
 void venus_helper_vb2_buf_finish(struct vb2_buffer *vb)
 {
 	struct venus_inst *inst = vb2_get_drv_priv(vb->vb2_queue);
+
+	venus_msm_unmap_extradata(vb);
 
 	if (!inst->core->msm_vidc || inst->secure ||
 	    vb->memory != VB2_MEMORY_DMABUF || !vb->planes[0].dbuf)
