@@ -447,10 +447,9 @@ static int dwc3_drd_notifier(struct notifier_block *nb,
 
 #if IS_ENABLED(CONFIG_USB_ROLE_SWITCH)
 #define ROLE_SWITCH 1
-static int dwc3_usb_role_switch_set(struct usb_role_switch *sw,
-				    enum usb_role role)
+static void dwc3_apply_role(struct dwc3 *dwc)
 {
-	struct dwc3 *dwc = usb_role_switch_get_drvdata(sw);
+	enum usb_role role = dwc->data_disabled ? USB_ROLE_NONE : dwc->requested_role;
 	u32 mode;
 
 	switch (role) {
@@ -461,7 +460,8 @@ static int dwc3_usb_role_switch_set(struct usb_role_switch *sw,
 		mode = DWC3_GCTL_PRTCAP_DEVICE;
 		break;
 	default:
-		if (dwc->role_switch_default_mode == USB_DR_MODE_HOST)
+		if (dwc->role_switch_default_mode == USB_DR_MODE_HOST &&
+		    !dwc->data_disabled)
 			mode = DWC3_GCTL_PRTCAP_HOST;
 		else
 			mode = DWC3_GCTL_PRTCAP_DEVICE;
@@ -470,7 +470,24 @@ static int dwc3_usb_role_switch_set(struct usb_role_switch *sw,
 
 	dwc3_pre_set_role(dwc, role);
 	dwc3_set_mode(dwc, mode);
+}
+
+static int dwc3_usb_role_switch_set(struct usb_role_switch *sw,
+				    enum usb_role role)
+{
+	struct dwc3 *dwc = usb_role_switch_get_drvdata(sw);
+
+	guard(mutex)(&dwc->role_lock);
+	dwc->requested_role = role;
+	dwc3_apply_role(dwc);
 	return 0;
+}
+
+void dwc3_set_data_enabled(struct dwc3 *dwc, bool enable)
+{
+	guard(mutex)(&dwc->role_lock);
+	dwc->data_disabled = !enable;
+	dwc3_apply_role(dwc);
 }
 
 static enum usb_role dwc3_usb_role_switch_get(struct usb_role_switch *sw)
@@ -515,6 +532,7 @@ static int dwc3_setup_role_switch(struct dwc3 *dwc)
 	}
 	dwc3_set_mode(dwc, mode);
 
+	mutex_init(&dwc->role_lock);
 	dwc3_role_switch.fwnode = dev_fwnode(dwc->dev);
 	dwc3_role_switch.set = dwc3_usb_role_switch_set;
 	dwc3_role_switch.get = dwc3_usb_role_switch_get;
