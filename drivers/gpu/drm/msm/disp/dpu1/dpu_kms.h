@@ -86,6 +86,7 @@ struct dpu_kms {
 	struct drm_property *legacy_input_fence;
 	struct drm_property *legacy_perf[DPU_SDE_PERF_COUNT];
 	struct drm_property *legacy_color[DPU_SDE_COLOR_COUNT];
+	struct drm_property *legacy_inverse_pma;
 	struct drm_property *fb_translation_mode;
 
 	struct mutex fingerprint_lock; /* Serialize operations on the attached panel. */

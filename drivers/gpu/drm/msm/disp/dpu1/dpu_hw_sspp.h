@@ -296,6 +296,13 @@ struct dpu_hw_sspp_ops {
 			  bool enable);
 };
 
+/* SDE color LUTs of a plane */
+enum dpu_sde_plane_lut {
+	DPU_SDE_PLANE_IGC,
+	DPU_SDE_PLANE_OUT,	/* 3D gamut LUT of a VIG pipe, 1D gamma LUT of a DMA pipe */
+	DPU_SDE_PLANE_LUT_COUNT
+};
+
 /**
  * struct dpu_hw_sspp - pipe description
  * @base: hardware block base structure
@@ -304,6 +311,7 @@ struct dpu_hw_sspp_ops {
  * @idx: pipe index
  * @cap: pointer to layer_cfg
  * @mdss_ver: MDSS version info to use for feature checks
+ * @lut: SDE color LUTs loaded into this pipe
  * @ops: pointer to operations possible for this pipe
  */
 struct dpu_hw_sspp {
@@ -318,11 +326,16 @@ struct dpu_hw_sspp {
 	const struct dpu_mdss_version *mdss_ver;
 	u32 protected_mask;
 
+	struct drm_property_blob *lut[DPU_SDE_PLANE_LUT_COUNT];
+
 	/* Ops */
 	struct dpu_hw_sspp_ops ops;
 };
 
 struct dpu_kms;
+
+void dpu_sm8150_sspp_setup_color(struct dpu_hw_sspp *ctx, struct drm_property_blob * const *lut,
+				 const struct dpu_csc_cfg *csc, bool unmult);
 
 struct dpu_hw_sspp *dpu_hw_sspp_init(struct drm_device *dev,
 				     const struct dpu_sspp_cfg *cfg,

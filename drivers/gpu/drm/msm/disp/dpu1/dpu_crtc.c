@@ -1257,7 +1257,8 @@ static void _dpu_crtc_setup_cp_blocks(struct drm_crtc *crtc,
 			dpu_sm8150_setup_igc(dspp, kms->mmio,
 					     dpu_crtc_sde_data(cstate, DPU_SDE_IGC));
 		if (kms->legacy_color[DPU_SDE_GAMUT] && set_gamut)
-			dpu_sm8150_setup_gamut(dspp, dpu_crtc_sde_data(cstate, DPU_SDE_GAMUT));
+			dpu_sm8150_setup_gamut(&dspp->hw, DPU_SM8150_DSPP_GAMUT_BASE, false,
+					       dpu_crtc_sde_data(cstate, DPU_SDE_GAMUT));
 
 		if (cp_changed && kms->legacy_color[DPU_SDE_PA_BASE])
 			dpu_crtc_program_pa(dspp, ctl, old, cstate, modeset);
