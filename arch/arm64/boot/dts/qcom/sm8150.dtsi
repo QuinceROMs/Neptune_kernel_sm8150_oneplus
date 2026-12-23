@@ -4612,7 +4612,9 @@
 				      <0 0xae90200 0 0x200>,
 				      <0 0xae90400 0 0x600>,
 				      <0 0x0ae90a00 0 0x600>,
-				      <0 0x0ae91000 0 0x600>;
+				      <0 0x0ae91000 0 0x600>,
+				      <0 0x0aee1000 0 0x34>;
+				reg-names = "ahb", "aux", "link", "p0", "p1", "hdcp";
 
 				interrupt-parent = <&mdss>;
 				interrupts = <12>;
