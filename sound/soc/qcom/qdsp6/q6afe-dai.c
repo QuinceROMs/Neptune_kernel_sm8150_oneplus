@@ -806,9 +806,13 @@ static int q6afe_dai_prepare(struct snd_pcm_substream *substream,
 			acdb_id = q6voice_get_acdb_id(false);
 		} else {
 			acdb_id = q6asm_legacy_acdb_id(be, dai->id, substream->stream);
-			if (acdb_id == -ENODATA && IS_ENABLED(CONFIG_SND_SOC_QDSP6_ELLIPTIC) &&
-			    q6elliptic_rx_only(be))
-				acdb_id = Q6AFE_GUACAMOLE_RECEIVER_ACDB_ID;
+			if (acdb_id == -ENODATA) {
+				/* The HAL selects no device for ultra low latency streams. */
+				acdb_id = 0;
+				if (IS_ENABLED(CONFIG_SND_SOC_QDSP6_ELLIPTIC) &&
+				    q6elliptic_rx_only(be))
+					acdb_id = Q6AFE_GUACAMOLE_RECEIVER_ACDB_ID;
+			}
 		}
 		if (acdb_id < 0)
 			return acdb_id;
