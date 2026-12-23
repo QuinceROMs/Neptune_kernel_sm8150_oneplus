@@ -1758,17 +1758,19 @@ int q6afe_set_device_topology(struct device *dev, u32 slot, bool capture, u32 ac
 		}
 		return 0;
 	}
-	if (!selected) {
+	if (selected) {
+		list_del(&selected->node);
+	} else {
 		selected = kzalloc_obj(*selected);
 		if (!selected)
 			return -ENOMEM;
 		selected->slot = slot;
-		list_add_tail(&selected->node, &afe->cal_topologies);
 	}
 	selected->capture = capture;
 	selected->listen = listen;
 	selected->acdb_id = acdb_id;
 	selected->topology = topology;
+	list_add_tail(&selected->node, &afe->cal_topologies);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(q6afe_set_device_topology);
@@ -2340,7 +2342,7 @@ static int q6afe_apply_hw_delay(struct q6afe_port *port, bool capture, u32 acdb_
 /**
  * q6afe_apply_port_calibration() - Configure the matched topology and parameters
  * @port: native AFE port before device start
- * @acdb_id: active route's ACDB device identifier
+ * @acdb_id: active route's ACDB device identifier, or zero for the last one published
  * @rate: configured hardware port sample rate
  * @expected_topology: topology required by the route, or zero for any topology
  * @result: topology and protocol installed after acknowledgements
@@ -2368,8 +2370,10 @@ int q6afe_apply_port_calibration(struct q6afe_port *port, u32 acdb_id, u32 rate,
 	guard(mutex)(&afe->lock);
 	if (port->id == AFE_PORT_ID_QUATERNARY_MI2S_RX)
 		afe->quat_rx_state = Q6AFE_QUAT_RX_IDLE;
-	list_for_each_entry(entry, &afe->cal_topologies, node) {
-		if (!entry->listen && entry->capture == capture && entry->acdb_id == acdb_id) {
+	list_for_each_entry_reverse(entry, &afe->cal_topologies, node) {
+		if (!entry->listen && entry->capture == capture &&
+		    (!acdb_id || entry->acdb_id == acdb_id)) {
+			acdb_id = entry->acdb_id;
 			topology = entry->topology;
 			break;
 		}
