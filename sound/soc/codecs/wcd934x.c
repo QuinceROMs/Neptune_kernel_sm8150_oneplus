@@ -2816,16 +2816,116 @@ static int wcd934x_init_dmic(struct snd_soc_component *comp)
 	return 0;
 }
 
+static const struct {
+	u16 reg;
+	u8 mask;
+	u8 val;
+} wcd934x_init_regs[] = {
+	{ WCD934X_CODEC_RPM_CLK_GATE, 0x18, 0x00 },
+	{ WCD934X_CODEC_CPR_SVS_CX_VDD, 0xff, 0x7c },
+	{ WCD934X_CODEC_CPR_SVS2_CX_VDD, 0xff, 0x58 },
+	{ WCD934X_CODEC_CPR_SVS2_MIN_CX_VDD, 0xff, 0x2c },
+	/* Reference clock divider of the CPE FLL */
+	{ WCD934X_CLK_SYS_MCLK2_PRG1, 0x60, 0x20 },
+	{ WCD934X_CPE_FLL_CONFIG_CTL_2, 0xff, 0x20 },
+	{ WCD934X_CPE_SS_CPARMAD_BUFRDY_INT_PERIOD, 0x1f, 0x09 },
+	{ WCD934X_CPE_SS_SVA_CFG, 0x60, 0x00 },
+	/* Take DMICs out of reset */
+	{ WCD934X_CPE_SS_DMIC_CFG, 0x80, 0x00 },
+	{ WCD934X_CPE_SS_CPAR_CFG, 0x10, 0x10 },
+	{ WCD934X_DATA_HUB_SB_TX11_INP_CFG, 0x01, 0x01 },
+	{ WCD934X_BIAS_VBG_FINE_ADJ, 0xff, 0x75 },
+	{ WCD934X_MICB1_TEST_CTL_1, 0xff, 0xfa },
+	{ WCD934X_MICB1_TEST_CTL_2, 0x07, 0x01 },
+	{ WCD934X_MICB2_TEST_CTL_1, 0xff, 0xfa },
+	{ WCD934X_MICB3_TEST_CTL_1, 0xff, 0xfa },
+	{ WCD934X_MICB4_TEST_CTL_1, 0xff, 0xfa },
+	/* Headphone overcurrent limit, two attempts */
+	{ WCD934X_RX_OCP_CTL, 0x0f, 0x02 },
+	{ WCD934X_HPH_OCP_CTL, 0xff, 0x3a },
+	{ WCD934X_HPH_L_TEST, 0x01, 0x01 },
+	{ WCD934X_HPH_R_TEST, 0x01, 0x01 },
+	{ WCD934X_MBHC_NEW_CTL_2, 0x0c, 0x00 },
+	{ WCD934X_HPH_NEW_INT_RDAC_HD2_CTL_L, 0xff, 0x84 },
+	{ WCD934X_HPH_NEW_INT_RDAC_HD2_CTL_R, 0xff, 0x84 },
+	{ WCD934X_CDC_TX0_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX1_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX2_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX3_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX4_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX5_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX6_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX7_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX8_TX_PATH_CFG1, 0x01, 0x00 },
+	{ WCD934X_CDC_TX9_SPKR_PROT_PATH_CFG0, 0x01, 0x01 },
+	{ WCD934X_CDC_TX10_SPKR_PROT_PATH_CFG0, 0x01, 0x01 },
+	{ WCD934X_CDC_TX11_SPKR_PROT_PATH_CFG0, 0x01, 0x01 },
+	{ WCD934X_CDC_TX12_SPKR_PROT_PATH_CFG0, 0x01, 0x01 },
+	{ WCD934X_CDC_COMPANDER1_CTL7, 0x1e, 0x06 },
+	{ WCD934X_CDC_COMPANDER2_CTL7, 0x1e, 0x06 },
+	{ WCD934X_CDC_COMPANDER7_CTL3, 0x80, 0x80 },
+	{ WCD934X_CDC_COMPANDER7_CTL7, 0x1f, 0x19 },
+	{ WCD934X_CDC_COMPANDER8_CTL3, 0x80, 0x80 },
+	{ WCD934X_CDC_COMPANDER8_CTL7, 0x1f, 0x19 },
+	{ WCD934X_CDC_RX0_RX_PATH_SEC0, 0x08, 0x00 },
+	{ WCD934X_CDC_RX3_RX_PATH_SEC0, 0xfc, 0xf4 },
+	{ WCD934X_CDC_RX4_RX_PATH_SEC0, 0xfc, 0xf4 },
+	/* set SPKR rate to FS_2P4_3P072 */
+	{ WCD934X_CDC_RX7_RX_PATH_CFG1, 0x08, 0x08 },
+	{ WCD934X_CDC_RX8_RX_PATH_CFG1, 0x08, 0x08 },
+	{ WCD934X_CDC_CLSH_DECAY_CTRL, 0x03, 0x00 },
+	{ WCD934X_CDC_CLSH_K2_MSB, 0x0f, 0x00 },
+	{ WCD934X_CDC_CLSH_K2_LSB, 0xff, 0x60 },
+	{ WCD934X_CDC_BOOST0_BOOST_CTL, 0x7c, 0x58 },
+	{ WCD934X_CDC_BOOST0_BOOST_CFG1, 0x3f, 0x12 },
+	{ WCD934X_CDC_BOOST0_BOOST_CFG2, 0x1c, 0x08 },
+	{ WCD934X_CDC_BOOST1_BOOST_CTL, 0x7c, 0x58 },
+	{ WCD934X_CDC_BOOST1_BOOST_CFG1, 0x3f, 0x12 },
+	{ WCD934X_CDC_BOOST1_BOOST_CFG2, 0x1c, 0x08 },
+	{ WCD934X_CDC_TOP_TOP_CFG1, 0x03, 0x03 },
+	{ WCD934X_TLMM_DMIC3_CLK_PINCFG, 0xff, 0x0a },
+	{ WCD934X_TLMM_DMIC3_DATA_PINCFG, 0xff, 0x0a },
+};
+
+/* Core power reduction settings, reached through an indirect write port */
+static const struct {
+	__le32 data;
+	__le32 addr;
+} wcd934x_cpr_regs[] = {
+	{ cpu_to_le32(0x00000820), cpu_to_le32(0x94) },
+	{ cpu_to_le32(0x00000fc0), cpu_to_le32(0x48) },
+	{ cpu_to_le32(0x0000f000), cpu_to_le32(0x44) },
+	{ cpu_to_le32(0x0000bb80), cpu_to_le32(0xc0000178) },
+	{ cpu_to_le32(0x00000000), cpu_to_le32(0x160) },
+	{ cpu_to_le32(0x10854522), cpu_to_le32(0x60) },
+	{ cpu_to_le32(0x10854509), cpu_to_le32(0x64) },
+	{ cpu_to_le32(0x108544dd), cpu_to_le32(0x68) },
+	{ cpu_to_le32(0x108544ad), cpu_to_le32(0x6c) },
+	{ cpu_to_le32(0x0000077e), cpu_to_le32(0x70) },
+	{ cpu_to_le32(0x000007da), cpu_to_le32(0x74) },
+	{ cpu_to_le32(0x00000000), cpu_to_le32(0x78) },
+	{ cpu_to_le32(0x00000000), cpu_to_le32(0x7c) },
+	{ cpu_to_le32(0x00042029), cpu_to_le32(0x80) },
+	{ cpu_to_le32(0x4002002a), cpu_to_le32(0x90) },
+	{ cpu_to_le32(0x4002002b), cpu_to_le32(0x90) },
+};
+
 static void wcd934x_hw_init(struct wcd934x_codec *wcd)
 {
 	struct regmap *rm = wcd->regmap;
+	int i;
 
-	/* set SPKR rate to FS_2P4_3P072 */
-	regmap_update_bits(rm, WCD934X_CDC_RX7_RX_PATH_CFG1, 0x08, 0x08);
-	regmap_update_bits(rm, WCD934X_CDC_RX8_RX_PATH_CFG1, 0x08, 0x08);
+	for (i = 0; i < ARRAY_SIZE(wcd934x_init_regs); i++)
+		regmap_update_bits(rm, wcd934x_init_regs[i].reg,
+				   wcd934x_init_regs[i].mask,
+				   wcd934x_init_regs[i].val);
 
-	/* Take DMICs out of reset */
-	regmap_update_bits(rm, WCD934X_CPE_SS_DMIC_CFG, 0x80, 0x00);
+	for (i = 0; i < ARRAY_SIZE(wcd934x_cpr_regs); i++) {
+		regmap_bulk_write(rm, WCD934X_CODEC_CPR_WR_DATA_0,
+				  &wcd934x_cpr_regs[i].data, 4);
+		regmap_bulk_write(rm, WCD934X_CODEC_CPR_WR_ADDR_0,
+				  &wcd934x_cpr_regs[i].addr, 4);
+	}
 }
 
 static int wcd934x_comp_init(struct snd_soc_component *component)
