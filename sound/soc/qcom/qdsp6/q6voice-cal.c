@@ -216,7 +216,9 @@ static int q6voice_cal_snapshot(struct q6voice_calibration *cal, struct device *
 		if (i != Q6VOICE_CAL_DEVICE && source->per_vocoder &&
 		    (!columns->size || !q6voice_cal_matches(key, &columns->key)))
 			return -ENODATA;
-		if (check_add_overflow(size, source->size, &size))
+		/* The DSP takes only tables that start on a page boundary. */
+		if (check_add_overflow(size, ALIGN((size_t)source->size, Q6VOICE_DSP_PAGE_SIZE),
+				       &size))
 			return -EOVERFLOW;
 		selected |= BIT(i);
 	}
@@ -226,7 +228,6 @@ static int q6voice_cal_snapshot(struct q6voice_calibration *cal, struct device *
 		return -ENODEV;
 	if (size > ALIGN_DOWN(INT_MAX, Q6VOICE_DSP_PAGE_SIZE))
 		return -EOVERFLOW;
-	size = ALIGN(size, Q6VOICE_DSP_PAGE_SIZE);
 
 	cal->lease = q6dsp_dma_begin_lease(dev);
 	if (IS_ERR(cal->lease))
@@ -256,7 +257,7 @@ static int q6voice_cal_snapshot(struct q6voice_calibration *cal, struct device *
 			memcpy(record->columns, columns->data, sizeof(record->columns));
 		if (source->per_vocoder)
 			cal->per_vocoder |= BIT(i);
-		offset += source->size;
+		offset += ALIGN(source->size, Q6VOICE_DSP_PAGE_SIZE);
 	}
 
 	return size;
