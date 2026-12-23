@@ -1,0 +1,15 @@
+config VIDEO_QCOM_SDE_ROTATOR
+	tristate "Qualcomm SM8150 display rotator"
+	depends on V4L_MEM2MEM_DRIVERS && VIDEO_DEV
+	depends on ARCH_QCOM || COMPILE_TEST
+	select SYNC_FILE
+	select V4L2_MEM2MEM_DEV
+	select VIDEOBUF2_DMA_CONTIG
+	help
+	  Driver for the memory to memory rotator in the display subsystem of
+	  SM8150. It rotates, flips and downscales YUV 4:2:0 images and offers
+	  the interface of the msm-4.14 driver, which the Qualcomm display HAL
+	  uses to rotate video.
+
+	  To compile this driver as a module, choose M here. The module will
+	  be called sde-rotator.

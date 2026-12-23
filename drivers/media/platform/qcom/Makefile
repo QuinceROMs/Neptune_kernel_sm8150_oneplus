@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 obj-y += camss/
 obj-y += iris/
+obj-y += sde-rotator/
 obj-$(CONFIG_SPECTRA_CAMERA) += spectra/
 obj-y += venus/
 obj-$(CONFIG_VIDEO_QCOM_GUACAMOLE_POPUP) += guacamole-camera-popup.o
