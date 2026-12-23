@@ -1150,7 +1150,7 @@ static int vdec_verify_conf(struct venus_inst *inst)
 	return 0;
 }
 
-static int vdec_set_buffer_counts(struct venus_inst *inst)
+static int vdec_set_buffer_counts(struct venus_inst *inst, unsigned int input)
 {
 	struct hfi_buffer_requirements req;
 	unsigned int output, output2 = 0;
@@ -1173,7 +1173,7 @@ static int vdec_set_buffer_counts(struct venus_inst *inst)
 		output = max(output, inst->fw_min_cnt);
 	}
 
-	return venus_helper_set_num_bufs(inst, inst->num_input_bufs, output, output2);
+	return venus_helper_set_num_bufs(inst, input, output, output2);
 }
 
 static int vdec_msm_start_initial_capture(struct venus_inst *inst)
@@ -1241,7 +1241,8 @@ reconfigure:
 	if (ret)
 		goto err;
 
-	ret = vdec_set_buffer_counts(inst);
+	/* The input buffers are in use, iris1 firmware aborts when their count is set again. */
+	ret = vdec_set_buffer_counts(inst, 0);
 	if (ret)
 		goto err;
 
@@ -1390,7 +1391,7 @@ static int vdec_start_output(struct venus_inst *inst)
 	if (ret)
 		return ret;
 
-	ret = vdec_set_buffer_counts(inst);
+	ret = vdec_set_buffer_counts(inst, inst->num_input_bufs);
 	if (ret)
 		return ret;
 

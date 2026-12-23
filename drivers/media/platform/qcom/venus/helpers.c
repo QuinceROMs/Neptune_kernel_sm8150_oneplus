@@ -1433,14 +1433,16 @@ int venus_helper_set_num_bufs(struct venus_inst *inst, unsigned int input_bufs,
 		{ HFI_BUFFER_OUTPUT, output_bufs, output_bufs },
 		{ HFI_BUFFER_OUTPUT2, output2_bufs, output2_bufs },
 	};
-	unsigned int entries = output2_bufs ? ARRAY_SIZE(config) : ARRAY_SIZE(config) - 1;
 	unsigned int i;
 	int ret;
 
 	if (IS_IRIS1(inst->core)) {
-		for (i = 0; i < entries; i++) {
+		for (i = 0; i < ARRAY_SIZE(config); i++) {
 			struct hfi_buffer_requirements req;
 			u32 min_host;
+
+			if (!config[i].count_actual)
+				continue;
 
 			ret = venus_helper_get_bufreq(inst, config[i].type, &req);
 			if (ret)
@@ -1456,7 +1458,10 @@ int venus_helper_set_num_bufs(struct venus_inst *inst, unsigned int input_bufs,
 		}
 	}
 
-	for (i = 0; i < entries; i++) {
+	for (i = 0; i < ARRAY_SIZE(config); i++) {
+		if (!config[i].count_actual)
+			continue;
+
 		ret = hfi_session_set_property(inst, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL,
 					       &config[i]);
 		if (ret)
