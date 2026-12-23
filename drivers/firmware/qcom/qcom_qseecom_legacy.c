@@ -52,6 +52,8 @@
 #define QSEECOM_DEREGISTER_RETRIES	10
 #define QSEECOM_SG_MAX_SEGMENTS	4096
 #define QSEECOM_MODFD_CACHE_MAX	SZ_64K
+#define QSEECOM_APP_BUF_SIZE	SZ_4K
+#define QSEECOM_APP_BUF_ALIGN	64
 #define QSEECOM_SG_OFFSET_MASK	GENMASK(29, 0)
 #define QSEECOM_SG_64BIT	BIT(30)
 #define QSEECOM_SG_CONTIGUOUS	BIT(31)
@@ -898,6 +900,13 @@ free_image:
 	return ret;
 }
 
+/* A user client also passes the image itself, so only a kernel client needs ueventd to find it. */
+static int qseecom_request_firmware(const struct firmware **fw, const char *filename, bool user)
+{
+	return user ? request_firmware_direct(fw, filename, qseecom_dev) :
+		      request_firmware(fw, filename, qseecom_dev);
+}
+
 static int qseecom_load_firmware(const char *name, const struct qseecom_load_img *req,
 				 u32 *app_id, u32 *loaded_arch)
 {
@@ -916,7 +925,7 @@ static int qseecom_load_firmware(const char *name, const struct qseecom_load_img
 	lockdep_assert_held(&qseecom_transport_lock);
 
 	snprintf(filename, sizeof(filename), "%s.%s", name, split ? "mdt" : "mbn");
-	ret = request_firmware_direct(&parts[0], filename, qseecom_dev);
+	ret = qseecom_request_firmware(&parts[0], filename, req);
 	if (ret) {
 		if (req && req->ifd_data_fd >= 0)
 			return qseecom_load_firmware_from_fd(req, app_id, loaded_arch);
@@ -949,7 +958,7 @@ static int qseecom_load_firmware(const char *name, const struct qseecom_load_img
 	/* QSEE authenticates the MDT followed by the packed segment files. */
 	for (i = 1; i < count; i++) {
 		snprintf(filename, sizeof(filename), "%s.b%02u", name, i - 1);
-		ret = request_firmware_direct(&parts[i], filename, qseecom_dev);
+		ret = qseecom_request_firmware(&parts[i], filename, req);
 		if (ret)
 			goto release_parts;
 		if (parts[i]->size > QSEECOM_MAX_FW_SIZE - size) {
@@ -1018,12 +1027,55 @@ static void qseecom_ensure_cmnlib_locked(u32 app_arch)
 		qseecom_cmnlib64_loaded = true;
 }
 
+/* Find a TA or load it. A new TA must be bound or released by the caller. */
+static int qseecom_start_app_locked(const char *name, const struct qseecom_load_img *req,
+				    u32 *app_id, u32 *arch, bool *loaded)
+{
+	u32 reported_id;
+	int ret;
+
+	lockdep_assert_held(&qseecom_transport_lock);
+	*loaded = false;
+	*arch = 0;
+	if (!qseecom_transport_ready())
+		return -ESHUTDOWN;
+
+	ret = qcom_scm_qseecom_app_get_id(name, app_id);
+	if (ret == -ENOENT) {
+		qseecom_ensure_cmnlib_locked(req && req->app_arch ? req->app_arch : ELFCLASS64);
+		if (!qseecom_transport_ready())
+			return -ESHUTDOWN;
+		ret = qseecom_load_firmware(name, req, app_id, arch);
+		if (ret)
+			return ret;
+		ret = qcom_scm_qseecom_app_get_id(name, &reported_id);
+		if (!ret && reported_id != *app_id)
+			return -EPROTO;
+		*loaded = true;
+	} else if (ret) {
+		return ret;
+	}
+
+	return *app_id ? 0 : -EPROTO;
+}
+
+static void qseecom_release_app_locked(u32 app_id)
+{
+	bool pending;
+
+	lockdep_assert_held(&qseecom_transport_lock);
+	qcom_scm_qseecom_legacy_unload(app_id, qseecom_whitelist,
+				       &qseecom_listener_ops, &pending);
+	if (pending)
+		qseecom_stalled_teardown = true;
+}
+
 static int qseecom_load_app(struct qseecom_session *session, void __user *arg)
 {
 	struct qseecom_load_img req;
 	char name[QSEECOM_MAX_APP_NAME];
-	u32 app_id, reported_id, arch = 0;
-	bool loaded = false;
+	u32 app_id, arch;
+	bool loaded;
 	int ret;
 
 	if (session->app_id || session->listener)
@@ -1038,52 +1090,18 @@ static int qseecom_load_app(struct qseecom_session *session, void __user *arg)
 		return -EINVAL;
 
 	guard(mutex)(&qseecom_transport_lock);
-	if (!qseecom_transport_ready())
-		return -ESHUTDOWN;
-
-	ret = qcom_scm_qseecom_app_get_id(name, &app_id);
-	if (ret == -ENOENT) {
-		qseecom_ensure_cmnlib_locked(req.app_arch ?: ELFCLASS64);
-		if (!qseecom_transport_ready())
-			return -ESHUTDOWN;
-		ret = qseecom_load_firmware(name, &req, &app_id, &arch);
-		if (ret)
-			return ret;
-		ret = qcom_scm_qseecom_app_get_id(name, &reported_id);
-		if (!ret && reported_id != app_id)
-			return -EPROTO;
-		loaded = true;
-	} else if (ret) {
+	ret = qseecom_start_app_locked(name, &req, &app_id, &arch, &loaded);
+	if (ret)
 		return ret;
-	}
-	if (!app_id)
-		return -EPROTO;
 
 	req.app_id = app_id;
-	if (copy_to_user(arg, &req, sizeof(req))) {
-		if (loaded) {
-			bool pending;
-
-			qcom_scm_qseecom_legacy_unload(app_id, qseecom_whitelist,
-						       &qseecom_listener_ops,
-						       &pending);
-			if (pending)
-				qseecom_stalled_teardown = true;
-		}
-		return -EFAULT;
-	}
-
-	ret = qseecom_bind_app_locked(session, name, app_id,
-				      arch ?: req.app_arch ?: ELFCLASS64, loaded);
-	if (ret && loaded) {
-		bool pending;
-
-		qcom_scm_qseecom_legacy_unload(app_id, qseecom_whitelist,
-					       &qseecom_listener_ops,
-					       &pending);
-		if (pending)
-			qseecom_stalled_teardown = true;
-	}
+	if (copy_to_user(arg, &req, sizeof(req)))
+		ret = -EFAULT;
+	else
+		ret = qseecom_bind_app_locked(session, name, app_id,
+					      arch ?: req.app_arch ?: ELFCLASS64, loaded);
+	if (ret && loaded)
+		qseecom_release_app_locked(app_id);
 	return ret;
 }
 
@@ -1628,6 +1646,100 @@ static int qseecom_reply_modfd_listener(struct qseecom_session *session,
 
 	return qseecom_reply_modfd_listener_req(session, &req, is_64bit);
 }
+
+struct qcom_qseecom_app {
+	struct qseecom_session session;
+	void *buf;
+	dma_addr_t dma;
+};
+
+/**
+ * qcom_qseecom_app_start() - load a TA for a kernel client
+ * @name: name of the TA, also of its firmware files
+ *
+ * Return: a handle for qcom_qseecom_app_cmd(), or an ERR_PTR().
+ */
+struct qcom_qseecom_app *qcom_qseecom_app_start(const char *name)
+{
+	struct qcom_qseecom_app *app __free(kfree) = kzalloc_obj(*app);
+	u32 app_id, arch;
+	bool loaded;
+	int ret;
+
+	if (!app)
+		return ERR_PTR(-ENOMEM);
+
+	guard(mutex)(&qseecom_transport_lock);
+	ret = qseecom_start_app_locked(name, NULL, &app_id, &arch, &loaded);
+	if (ret)
+		return ERR_PTR(ret);
+
+	app->buf = dma_alloc_coherent(qseecom_dev, QSEECOM_APP_BUF_SIZE, &app->dma, GFP_KERNEL);
+	ret = app->buf ? qseecom_bind_app_locked(&app->session, name, app_id,
+						 arch ?: ELFCLASS64, loaded) : -ENOMEM;
+	if (ret) {
+		if (app->buf)
+			dma_free_coherent(qseecom_dev, QSEECOM_APP_BUF_SIZE, app->buf, app->dma);
+		if (loaded)
+			qseecom_release_app_locked(app_id);
+		return ERR_PTR(ret);
+	}
+
+	return no_free_ptr(app);
+}
+EXPORT_SYMBOL_GPL(qcom_qseecom_app_start);
+
+/**
+ * qcom_qseecom_app_cmd() - send a command to a TA
+ * @app: handle of the TA
+ * @req: request
+ * @req_len: size of the request
+ * @rsp: filled with the response
+ * @rsp_len: size of the response
+ *
+ * Return: 0 if the TA answered, or a negative error code.
+ */
+int qcom_qseecom_app_cmd(struct qcom_qseecom_app *app, const void *req, size_t req_len,
+			 void *rsp, size_t rsp_len)
+{
+	size_t req_size = ALIGN(req_len, QSEECOM_APP_BUF_ALIGN);
+	size_t rsp_size = ALIGN(rsp_len, QSEECOM_APP_BUF_ALIGN);
+	bool pending;
+	int ret;
+
+	if (req_size + rsp_size > QSEECOM_APP_BUF_SIZE)
+		return -EINVAL;
+
+	guard(mutex)(&qseecom_transport_lock);
+	if (!qseecom_transport_ready())
+		return -ESHUTDOWN;
+
+	memset(app->buf, 0, req_size + rsp_size);
+	memcpy(app->buf, req, req_len);
+	ret = qcom_scm_qseecom_legacy_send(app->session.app_id, app->dma, req_size,
+					   app->dma + req_size, rsp_size, qseecom_whitelist,
+					   NULL, &qseecom_listener_ops, &pending);
+	if (pending)
+		qseecom_stalled_teardown = true;
+	if (!ret)
+		memcpy(rsp, app->buf + req_size, rsp_len);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_qseecom_app_cmd);
+
+/**
+ * qcom_qseecom_app_stop() - release a TA
+ * @app: handle of the TA
+ */
+void qcom_qseecom_app_stop(struct qcom_qseecom_app *app)
+{
+	qseecom_close_app(&app->session);
+	/* The secure OS may still use the buffer of an unfinished call. */
+	if (!READ_ONCE(qseecom_stalled_teardown))
+		dma_free_coherent(qseecom_dev, QSEECOM_APP_BUF_SIZE, app->buf, app->dma);
+	kfree(app);
+}
+EXPORT_SYMBOL_GPL(qcom_qseecom_app_stop);
 
 static long qseecom_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
