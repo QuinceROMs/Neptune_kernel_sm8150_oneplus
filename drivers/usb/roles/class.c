@@ -26,6 +26,7 @@ struct usb_role_switch {
 	struct mutex lock; /* device lock*/
 	struct module *module; /* the module this device depends on */
 	enum usb_role role;
+	bool device_held;
 	bool registered;
 
 	/* From descriptor */
@@ -65,6 +66,14 @@ static const struct component_ops connector_ops = {
 	.unbind = connector_unbind,
 };
 
+static int usb_role_switch_apply(struct usb_role_switch *sw, enum usb_role role)
+{
+	if (role == USB_ROLE_DEVICE && sw->device_held)
+		role = USB_ROLE_NONE;
+
+	return sw->set(sw, role);
+}
+
 /**
  * usb_role_switch_set_role - Set USB role for a switch
  * @sw: USB role switch
@@ -84,7 +93,7 @@ int usb_role_switch_set_role(struct usb_role_switch *sw, enum usb_role role)
 
 	mutex_lock(&sw->lock);
 
-	ret = sw->set(sw, role);
+	ret = usb_role_switch_apply(sw, role);
 	if (!ret) {
 		sw->role = role;
 		kobject_uevent(&sw->dev.kobj, KOBJ_CHANGE);
@@ -95,6 +104,31 @@ int usb_role_switch_set_role(struct usb_role_switch *sw, enum usb_role role)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(usb_role_switch_set_role);
+
+/**
+ * usb_role_switch_hold_device - Keep the controller out of the device role
+ * @sw: USB role switch
+ * @hold: whether the device role is held back
+ *
+ * For chargers that share the data lines with the controller. The controller
+ * stays without a role while the consumer requests USB_ROLE_DEVICE, and takes
+ * that role over once @hold is lifted. The host role is not affected.
+ */
+int usb_role_switch_hold_device(struct usb_role_switch *sw, bool hold)
+{
+	if (IS_ERR_OR_NULL(sw))
+		return 0;
+
+	guard(mutex)(&sw->lock);
+	if (!sw->registered)
+		return -EOPNOTSUPP;
+	if (sw->device_held == hold)
+		return 0;
+
+	sw->device_held = hold;
+	return sw->role == USB_ROLE_DEVICE ? usb_role_switch_apply(sw, sw->role) : 0;
+}
+EXPORT_SYMBOL_GPL(usb_role_switch_hold_device);
 
 /**
  * usb_role_switch_get_role - Get the USB role for a switch
