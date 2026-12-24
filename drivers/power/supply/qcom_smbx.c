@@ -439,6 +439,7 @@
 #define SMB5_CHARGE_GUARD_INTERVAL_MS			6000
 #define SMB5_CHARGE_GUARD_IDLE_OFF_MS			15000
 #define SMB5_PD_RESTORE_RETRIES				4
+#define SMB5_APSD_SDP_RERUNS				2
 #define SMB5_USB_CONN_TEMP_MIN_C			35
 #define SMB5_USB_INTERVAL_MIN_C				8
 #define SMB5_USB_INTERVAL_MAX_C				10
@@ -731,6 +732,7 @@ enum smb5_charge_guard_state {
  * @usb_therm_input_fault: Connector current limits could not be enforced
  * @usb_source_pending: USB source restriction needs to be retried
  * @is_guacamole:	Cached machine compatibility for OnePlus Guacamole
+ * @apsd_reruns:	Detections repeated for this cable after an SDP result
  */
 struct smb_chip {
 	struct device *dev;
@@ -800,6 +802,7 @@ struct smb_chip {
 	bool usb_therm_input_fault;
 	bool usb_source_pending;
 	bool is_guacamole;
+	unsigned int apsd_reruns;
 };
 
 static void smb5_kick_usb_therm_work(struct smb_chip *chip)
@@ -1331,8 +1334,17 @@ static bool smb5_host_detected(struct smb_chip *chip)
 {
 	unsigned int apsd;
 
-	return !smb_read_apsd_result(chip, &apsd) &&
-	       (apsd & (CDP_CHARGER_BIT | SDP_CHARGER_BIT));
+	if (smb_read_apsd_result(chip, &apsd))
+		return false;
+
+	/* A charger whose data pins mate after VBUS is first detected as an SDP. */
+	if (apsd == SDP_CHARGER_BIT && chip->apsd_reruns < SMB5_APSD_SDP_RERUNS &&
+	    chip->pd_icl.state == SMB5_PD_ICL_IDLE) {
+		chip->apsd_reruns++;
+		regmap_set_bits(chip->regmap, chip->base + CMD_APSD, APSD_RERUN_BIT);
+		return false;
+	}
+	return apsd & (CDP_CHARGER_BIT | SDP_CHARGER_BIT);
 }
 
 /*
@@ -1364,6 +1376,7 @@ static irqreturn_t smb_handle_supply_change(int irq, void *data)
 		smb5_dash_input_changed(chip, cable_edge);
 		scoped_guard(mutex, &chip->dash_icl.lock) {
 			if (cable_edge) {
+				chip->apsd_reruns = 0;
 				chip->pd_icl.session++;
 				chip->pd_icl.pps_blocked = false;
 				chip->usb_conn_sampled = false;
