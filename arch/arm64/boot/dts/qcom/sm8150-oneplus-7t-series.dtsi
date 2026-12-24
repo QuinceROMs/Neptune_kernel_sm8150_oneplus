@@ -13,3 +13,10 @@
 &goodix_fp {
 	compatible = "goodix,gf9558";
 };
+
+&cpu7_opp_table {
+	cpu7_opp21: opp-2956800000 {
+		opp-hz = /bits/ 64 <2956800000>;
+		opp-peak-kBps = <8368000 51609600>;
+	};
+};
