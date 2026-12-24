@@ -630,6 +630,23 @@ static const struct msm_format sde_tp10_ubwc =
 			     CHROMA_420, MSM_FORMAT_FLAG_DX | MSM_FORMAT_FLAG_UNPACK_TIGHT,
 			     MDP_TILE_HEIGHT_NV12);
 
+/* SDE reversed the component order of the linear 16-bit formats. */
+static u32 sde_linear_format(u32 format)
+{
+	switch (format) {
+	case DRM_FORMAT_RGB565:
+		return DRM_FORMAT_BGR565;
+	case DRM_FORMAT_BGR565:
+		return DRM_FORMAT_RGB565;
+	case DRM_FORMAT_ABGR1555:
+		return DRM_FORMAT_RGBA5551;
+	case DRM_FORMAT_ABGR4444:
+		return DRM_FORMAT_RGBA4444;
+	default:
+		return format;
+	}
+}
+
 const struct msm_format *mdp_get_format(struct msm_kms *kms, uint32_t format,
 		uint64_t modifier)
 {
@@ -639,6 +656,8 @@ const struct msm_format *mdp_get_format(struct msm_kms *kms, uint32_t format,
 
 	switch (modifier) {
 	case 0:
+		if (oneplus_sm8150_machine())
+			format = sde_linear_format(format);
 		map = mdp_formats;
 		map_size = ARRAY_SIZE(mdp_formats);
 		break;
