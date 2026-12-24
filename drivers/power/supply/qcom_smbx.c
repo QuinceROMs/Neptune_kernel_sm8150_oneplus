@@ -1347,7 +1347,8 @@ static void smb5_update_data_role(struct smb_chip *chip)
 	int present;
 
 	lockdep_assert_held(&chip->dash_icl.lock);
-	if (!chip->data_controller || smb5_get_usb_present(chip, &present))
+	if (!chip->data_controller || chip->dash_icl.owner ||
+	    smb5_get_usb_present(chip, &present))
 		return;
 
 	role_switch = usb_role_switch_find_by_fwnode(chip->data_controller);
@@ -2213,7 +2214,9 @@ static int smb5_check_sink_voltage(struct smb_chip *chip, int *measured_uv)
 			return ret;
 		}
 	}
-	if ((status & USBIN_UV_RT_STS_BIT) || min(usb_uv, mid_uv) <= SMB5_USBIN_MIN_UV)
+	/* The Dash adapter lowers VBUS to the battery voltage. */
+	if (!chip->dash_icl.charge_steps &&
+	    ((status & USBIN_UV_RT_STS_BIT) || min(usb_uv, mid_uv) <= SMB5_USBIN_MIN_UV))
 		return -ERANGE;
 	*measured_uv = min(usb_uv, mid_uv);
 	return 0;
@@ -2828,6 +2831,7 @@ static int smb5_dash_port_unowned(struct smb_chip *chip)
 static int smb5_dash_input_ready(struct smb_chip *chip)
 {
 	unsigned int apsd;
+	bool charging = chip->dash_icl.charge_steps;
 	int online, present, voltage, ret;
 
 	if (!chip->usb_conn_sampled || chip->usb_therm_fault || chip->therm.cooling_state ||
@@ -2840,7 +2844,7 @@ static int smb5_dash_input_ready(struct smb_chip *chip)
 	ret = smb_get_prop_usb_online(chip, &online);
 	if (ret)
 		return ret;
-	if (!present || !online)
+	if (!present || (!online && !charging))
 		return -ENOLINK;
 
 	ret = smb5_check_sink_voltage(chip, &voltage);
@@ -2850,7 +2854,7 @@ static int smb5_dash_input_ready(struct smb_chip *chip)
 	ret = smb_read_apsd_result(chip, &apsd);
 	if (ret)
 		return ret;
-	if (!apsd || (apsd & ~WALL_CHARGER_MASK))
+	if (!charging && (!apsd || (apsd & ~WALL_CHARGER_MASK)))
 		return -EOPNOTSUPP;
 	ret = smb5_dash_hc_mode(chip);
 	if (ret)
