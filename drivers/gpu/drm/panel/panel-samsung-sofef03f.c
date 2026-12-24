@@ -39,6 +39,7 @@ struct sofef03f {
 	enum msm_dpu_panel_power_state power;
 	enum sofef03f_fod_state fod;
 	u16 brightness;
+	bool waking;
 	bool tmo;
 	bool high_refresh;
 	bool registered;
@@ -232,6 +233,12 @@ static const struct sofef03f_alpha sofef03f_tmo_curve[] = {
 	{ 1800, 47 }, { 2047, 30 },
 };
 
+/* The dim layer has to cover the first frame, which precedes the backlight. */
+static bool sofef03f_lit(const struct sofef03f *ctx)
+{
+	return ctx->brightness || ctx->waking;
+}
+
 static int sofef03f_dim_alpha(void *data, enum msm_dpu_fingerprint_scene scene)
 {
 	struct sofef03f *ctx = data;
@@ -240,8 +247,8 @@ static int sofef03f_dim_alpha(void *data, enum msm_dpu_fingerprint_scene scene)
 	unsigned int i;
 
 	guard(mutex)(&ctx->io_lock);
-	if (ctx->power == MSM_DPU_PANEL_OFF ||
-	    (scene == MSM_DPU_FINGERPRINT_NORMAL && !ctx->brightness))
+	if (scene == MSM_DPU_FINGERPRINT_NORMAL ? !sofef03f_lit(ctx) :
+						  ctx->power == MSM_DPU_PANEL_OFF)
 		return -EPIPE;
 
 	for (i = 1; i < count; i++) {
@@ -298,7 +305,7 @@ static int sofef03f_fod_hbm(void *data, enum msm_dpu_fingerprint_scene scene, bo
 
 	if (ctx->power == MSM_DPU_PANEL_OFF ||
 	    (doze && ctx->power == MSM_DPU_PANEL_ON) ||
-	    (!doze && (ctx->power != MSM_DPU_PANEL_ON || !ctx->brightness)))
+	    (!doze && (ctx->power != MSM_DPU_PANEL_ON || !sofef03f_lit(ctx))))
 		return -EPIPE;
 	if (ctx->fod == SOFEF03F_FOD_ON)
 		return 0;
@@ -309,7 +316,7 @@ static int sofef03f_fod_hbm(void *data, enum msm_dpu_fingerprint_scene scene, bo
 			return ret;
 	}
 
-	if (!doze)
+	if (!doze && ctx->brightness)
 		samsung_oneplus_wait_te(ctx->connector, 5500);
 
 	ctx->fod = SOFEF03F_FOD_ON;
@@ -330,7 +337,13 @@ static void sofef03f_fod_ready(void *data, bool ready)
 	gf9508_report_display_ready_locked(&ctx->panel, ready);
 }
 
+static bool sofef03f_dim_requested(void *data)
+{
+	return samsung_oneplus_fod_dim_requested();
+}
+
 static const struct msm_dpu_fingerprint_panel_ops sofef03f_fod_ops = {
+	.dim_requested = sofef03f_dim_requested,
 	.read_dim_alpha = sofef03f_dim_alpha,
 	.set_hbm = sofef03f_fod_hbm,
 	.report_ready = sofef03f_fod_ready,
@@ -483,6 +496,7 @@ static int sofef03f_unprepare(struct drm_panel *panel)
 	scoped_guard(mutex, &ctx->io_lock) {
 		ctx->power = MSM_DPU_PANEL_OFF;
 		ctx->fod = SOFEF03F_FOD_OFF;
+		ctx->waking = true;
 	}
 	gf9508_report_display_ready_locked(panel, false);
 	samsung_oneplus_panel_notify_power(MSM_DPU_PANEL_OFF);
@@ -599,8 +613,13 @@ static int sofef03f_set_brightness(struct backlight_device *bl)
 	ctx->brightness = backlight_get_brightness(bl);
 	if (ctx->power != MSM_DPU_PANEL_ON)
 		return 0;
+	if (ctx->brightness && ctx->waking) {
+		ctx->waking = false;
+		if (ctx->fod == SOFEF03F_FOD_ON)
+			samsung_oneplus_fod_refresh();
+	}
 	if (ctx->fod == SOFEF03F_FOD_RESTORE ||
-	    (!ctx->brightness && ctx->fod == SOFEF03F_FOD_ON))
+	    (!sofef03f_lit(ctx) && ctx->fod == SOFEF03F_FOD_ON))
 		return sofef03f_fod_off(ctx);
 	if (ctx->fod == SOFEF03F_FOD_ON)
 		return 0;

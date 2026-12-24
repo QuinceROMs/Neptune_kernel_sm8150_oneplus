@@ -153,7 +153,7 @@ struct samsung_oneplus_dsc {
 	struct mutex io_lock; /* Serialize panel lifecycle and DSI commands. */
 	struct mutex sysfs_lock; /* Protect connector attribute lifetime. */
 	struct mutex dc_request_lock; /* Serialize DC dimming switch requests. */
-	struct mutex fp_request_lock; /* Order HAL writes and pending DIM restores. */
+	struct mutex fp_request_lock; /* Order HAL writes. */
 	struct device_attribute loading_effect_attr;
 	struct device_attribute hbm_attr;
 	struct device_attribute hbm_brightness_attr;
@@ -205,8 +205,7 @@ struct samsung_oneplus_dsc {
 	enum samsung_oneplus_fp_auth_status auth_status;
 	enum samsung_oneplus_legacy_power legacy_power;
 	bool fp_dim_saved;
-	bool fp_dim_restore_pending;
-	struct work_struct fp_restore_work;
+	bool fp_waking;
 	bool night_mode;
 	bool dci_p3_mode;
 	bool srgb_mode;
@@ -961,6 +960,12 @@ static u8 samsung_oneplus_brightness_alpha(const struct samsung_oneplus_brightne
 	return curve[count - 1].alpha;
 }
 
+/* The dim layer has to cover the first frame, which precedes the backlight. */
+static bool samsung_oneplus_fp_lit(const struct samsung_oneplus_dsc *ctx)
+{
+	return ctx->brightness || ctx->fp_waking;
+}
+
 static u8 samsung_oneplus_effective_alpha(const struct samsung_oneplus_dsc *ctx)
 {
 	u8 override = READ_ONCE(ctx->dim_alpha_override);
@@ -979,12 +984,12 @@ static int samsung_oneplus_fingerprint_alpha(void *data,
 	struct samsung_oneplus_dsc *ctx = data;
 
 	guard(mutex)(&ctx->io_lock);
-	if (!ctx->prepared)
-		return -EPIPE;
 	if (scene == MSM_DPU_FINGERPRINT_DOZE) {
+		if (!ctx->prepared)
+			return -EPIPE;
 		if (READ_ONCE(ctx->aod_requested_mode) != 2)
 			return -EOPNOTSUPP;
-	} else if (!ctx->brightness) {
+	} else if (!samsung_oneplus_fp_lit(ctx)) {
 		return -EPIPE;
 	}
 
@@ -1613,7 +1618,7 @@ static int samsung_oneplus_fingerprint_hbm(void *data, enum msm_dpu_fingerprint_
 		return ret;
 	}
 
-	if (!ctx->prepared || (!doze && !ctx->brightness))
+	if (!ctx->prepared || (!doze && !samsung_oneplus_fp_lit(ctx)))
 		return -EPIPE;
 	if (doze && READ_ONCE(ctx->aod_requested_mode) != 2)
 		return -EOPNOTSUPP;
@@ -1628,7 +1633,7 @@ static int samsung_oneplus_fingerprint_hbm(void *data, enum msm_dpu_fingerprint_
 			return ret;
 	}
 
-	if (!doze)
+	if (!doze && ctx->brightness)
 		samsung_oneplus_wait_te(ctx->connector, ctx->s6e3fc2x01 ? 0 : 6500);
 
 	ctx->optical_hbm = true;
@@ -1675,60 +1680,19 @@ static void samsung_oneplus_fingerprint_withdraw_work(struct work_struct *work)
 	}
 }
 
+static bool samsung_oneplus_fingerprint_dim_requested(void *data)
+{
+	struct samsung_oneplus_dsc *ctx = data;
+
+	return READ_ONCE(ctx->fp_dim_saved);
+}
+
 static const struct msm_dpu_fingerprint_panel_ops samsung_oneplus_fingerprint_ops = {
+	.dim_requested = samsung_oneplus_fingerprint_dim_requested,
 	.read_dim_alpha = samsung_oneplus_fingerprint_alpha,
 	.set_hbm = samsung_oneplus_fingerprint_hbm,
 	.report_ready = samsung_oneplus_fingerprint_ready,
 };
-
-static bool samsung_oneplus_fp_restore_ready(struct samsung_oneplus_dsc *ctx)
-{
-	return READ_ONCE(ctx->fp_dim_restore_pending) &&
-	       READ_ONCE(ctx->prepared) && READ_ONCE(ctx->brightness) &&
-	       READ_ONCE(ctx->power_state) == MSM_DPU_PANEL_ON;
-}
-
-static void samsung_oneplus_fp_restore_work(struct work_struct *work)
-{
-	struct samsung_oneplus_dsc *ctx =
-		container_of(work, struct samsung_oneplus_dsc, fp_restore_work);
-	struct drm_connector *connector;
-	struct drm_device *dev;
-	bool restore;
-	int ret;
-
-	scoped_guard(mutex, &ctx->sysfs_lock) {
-		connector = ctx->sysfs_connector;
-		if (!connector || !ctx->fingerprint_registered)
-			return;
-		dev = connector->dev;
-		drm_dev_get(dev);
-		drm_connector_get(connector);
-	}
-
-	guard(mutex)(&ctx->fp_request_lock);
-	scoped_guard(mutex, &ctx->io_lock) {
-		restore = samsung_oneplus_fp_restore_ready(ctx);
-		if (restore)
-			WRITE_ONCE(ctx->fp_dim_restore_pending, false);
-	}
-
-	if (restore) {
-		ret = msm_dpu_set_fingerprint_request(connector, MSM_DPU_FINGERPRINT_DIM, true);
-		if (ret == -EAGAIN || ret == -EPIPE) {
-			scoped_guard(mutex, &ctx->io_lock) {
-				if (ctx->prepared && ctx->fp_dim_saved)
-					WRITE_ONCE(ctx->fp_dim_restore_pending, true);
-			}
-		} else if (ret && ret != -ENODEV) {
-			dev_err_ratelimited(&ctx->dsi->dev,
-					    "failed to restore fingerprint dimming: %d\n", ret);
-		}
-	}
-
-	drm_connector_put(connector);
-	drm_dev_put(dev);
-}
 
 static ssize_t notify_dim_show(struct device *dev, struct device_attribute *attr,
 			       char *buf)
@@ -1774,11 +1738,12 @@ static ssize_t notify_dim_store(struct device *dev, struct device_attribute *att
 	contact = samsung_oneplus_fp_contact(ctx);
 	if (command == 1 && contact && contact == ctx->fp_completed_contact) {
 		/* A late DIM belongs to the next wake, not the completed press. */
-		guard(mutex)(&ctx->io_lock);
-		ctx->fp_dim_saved = true;
+		WRITE_ONCE(ctx->fp_dim_saved, true);
 		return count;
 	}
 
+	if (request != MSM_DPU_FINGERPRINT_DIM_DOZE)
+		WRITE_ONCE(ctx->fp_dim_saved, command == 1);
 	ret = msm_dpu_set_fingerprint_request(connector, request, command);
 	if (ret)
 		return ret;
@@ -1788,13 +1753,6 @@ static ssize_t notify_dim_store(struct device *dev, struct device_attribute *att
 	else if (!contact || command == 0)
 		ctx->fp_completed_contact = 0;
 	WRITE_ONCE(ctx->notify_dim_cmd, command);
-	scoped_guard(mutex, &ctx->io_lock) {
-		if (request == MSM_DPU_FINGERPRINT_DIM)
-			ctx->fp_dim_saved = command;
-		else if (request == MSM_DPU_FINGERPRINT_AUTH_DONE)
-			ctx->fp_dim_saved = false;
-		WRITE_ONCE(ctx->fp_dim_restore_pending, false);
-	}
 	return count;
 }
 
@@ -2754,10 +2712,8 @@ static ssize_t auth_status_store(struct device *dev, struct device_attribute *at
 	guard(mutex)(&ctx->fp_request_lock);
 	guard(mutex)(&ctx->io_lock);
 	WRITE_ONCE(ctx->auth_status, status);
-	if (status == SAMSUNG_ONEPLUS_FP_AUTH_CANCEL) {
-		ctx->fp_dim_saved = false;
-		WRITE_ONCE(ctx->fp_dim_restore_pending, false);
-	}
+	if (status == SAMSUNG_ONEPLUS_FP_AUTH_CANCEL)
+		WRITE_ONCE(ctx->fp_dim_saved, false);
 	return count;
 }
 
@@ -3199,9 +3155,6 @@ static void samsung_oneplus_lp_mode_changed(void *data,
 	struct samsung_oneplus_dsc *ctx = data;
 
 	samsung_oneplus_publish_power_state(ctx, state);
-	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_FOD) &&
-	    samsung_oneplus_fp_restore_ready(ctx))
-		schedule_work(&ctx->fp_restore_work);
 }
 
 static const struct msm_dpu_panel_ops samsung_oneplus_panel_ops = {
@@ -3395,7 +3348,7 @@ static void samsung_oneplus_dsc_remove_connector_attrs(struct samsung_oneplus_ds
 	if (ctx->panel_ops_registered)
 		msm_dpu_unregister_panel_ops(connector);
 	if (ctx->fingerprint_registered)
-		msm_dpu_unregister_fingerprint_panel(connector);
+		samsung_oneplus_unregister_fod(connector);
 	if (ctx->dc_registered)
 		msm_dpu_unregister_dc_dimming_panel(connector);
 	ctx->panel_ops_registered = false;
@@ -3439,7 +3392,7 @@ static void samsung_oneplus_dsc_connector_attrs(struct samsung_oneplus_dsc *ctx,
 	if (!msm_dpu_register_panel_ops(connector, &samsung_oneplus_panel_ops, ctx))
 		ctx->panel_ops_registered = true;
 	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_FOD) &&
-	    !msm_dpu_register_fingerprint_panel(connector, &samsung_oneplus_fingerprint_ops, ctx)) {
+	    !samsung_oneplus_register_fod(connector, &samsung_oneplus_fingerprint_ops, ctx)) {
 		ctx->fingerprint_registered = true;
 		ctx->connector_attrs[attrs++] = &ctx->notify_dim_attr.attr;
 		ctx->connector_attrs[attrs++] = &ctx->notify_fppress_attr.attr;
@@ -3457,7 +3410,7 @@ static void samsung_oneplus_dsc_connector_attrs(struct samsung_oneplus_dsc *ctx,
 		if (ctx->panel_ops_registered)
 			msm_dpu_unregister_panel_ops(connector);
 		if (ctx->fingerprint_registered)
-			msm_dpu_unregister_fingerprint_panel(connector);
+			samsung_oneplus_unregister_fod(connector);
 		if (ctx->dc_registered)
 			msm_dpu_unregister_dc_dimming_panel(connector);
 		ctx->panel_ops_registered = false;
@@ -4048,8 +4001,7 @@ panel_ready:
 	ctx->dc_applied_valid = false;
 	ctx->dc_restore_pending = false;
 	if (ctx->auth_status == SAMSUNG_ONEPLUS_FP_AUTH_RESUME)
-		ctx->fp_dim_saved = true;
-	WRITE_ONCE(ctx->fp_dim_restore_pending, ctx->fp_dim_saved);
+		WRITE_ONCE(ctx->fp_dim_saved, true);
 	WRITE_ONCE(ctx->auth_status, SAMSUNG_ONEPLUS_FP_AUTH_IDLE);
 	WRITE_ONCE(ctx->prepared, true);
 	samsung_oneplus_publish_vrefresh(ctx, new_ctrl == 0x30 ? 90 : 60);
@@ -4107,7 +4059,7 @@ static int samsung_oneplus_dsc_unprepare(struct drm_panel *panel)
 		WRITE_ONCE(ctx->prepared, false);
 		if (ctx->esd_state == SAMSUNG_ONEPLUS_ESD_CONFIRM)
 			ctx->esd_state = SAMSUNG_ONEPLUS_ESD_CHECK;
-		WRITE_ONCE(ctx->fp_dim_restore_pending, false);
+		ctx->fp_waking = true;
 		ret = samsung_oneplus_dsc_off(ctx);
 		if (ret < 0)
 			dev_err(dev, "Failed to turn off panel: %d\n", ret);
@@ -4265,21 +4217,23 @@ static int samsung_oneplus_dsc_bl_update_status(struct backlight_device *bl)
 		return 0;
 	}
 
-	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_FOD) &&
-	    samsung_oneplus_fp_restore_ready(ctx))
-		schedule_work(&ctx->fp_restore_work);
+	if (brightness && ctx->fp_waking) {
+		ctx->fp_waking = false;
+		if (ctx->optical_hbm)
+			samsung_oneplus_fod_refresh();
+	}
 
 	/* Panel enable and disable can already hold the follower lock. */
 	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_FOD) &&
-	    !ctx->brightness && ctx->optical_hbm &&
+	    !samsung_oneplus_fp_lit(ctx) && ctx->optical_hbm &&
 	    ctx->optical_scene == MSM_DPU_FINGERPRINT_NORMAL) {
 		ctx->optical_withdrawal_pending = true;
 		schedule_work(&ctx->optical_withdraw_work);
 	}
 
 	if (ctx->hbm_state == SAMSUNG_ONEPLUS_HBM_ON &&
-	    (ctx->brightness || (ctx->optical_hbm &&
-				ctx->optical_scene == MSM_DPU_FINGERPRINT_DOZE)))
+	    (samsung_oneplus_fp_lit(ctx) ||
+	     (ctx->optical_hbm && ctx->optical_scene == MSM_DPU_FINGERPRINT_DOZE)))
 		return 0;
 
 	if (ctx->hbm_state != SAMSUNG_ONEPLUS_HBM_OFF) {
@@ -4983,6 +4937,26 @@ static int oplus_panel_fod_request(enum msm_dpu_fingerprint_request req, bool en
 	return ret;
 }
 
+static void oplus_fod_refresh_fn(struct work_struct *work)
+{
+	oplus_panel_fod_request(MSM_DPU_FINGERPRINT_REFRESH, true);
+}
+
+static DECLARE_WORK(oplus_fod_refresh_work, oplus_fod_refresh_fn);
+
+/* The dim layer carries the brightness, so it follows only with a commit. */
+void samsung_oneplus_fod_refresh(void)
+{
+	schedule_work(&oplus_fod_refresh_work);
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_fod_refresh);
+
+bool samsung_oneplus_fod_dim_requested(void)
+{
+	return READ_ONCE(oplus_state.dimlayer_hbm);
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_fod_dim_requested);
+
 void samsung_oneplus_wait_te(struct drm_connector *connector, unsigned int delay_us)
 {
 	struct drm_crtc *crtc = connector->state ? connector->state->crtc : NULL;
@@ -5025,16 +4999,12 @@ static int oplus_apply_dimlayer_hbm(u32 val)
 				    READ_ONCE(ctx->aod_requested_mode) == 2;
 
 			req = doze ? MSM_DPU_FINGERPRINT_DIM_DOZE : MSM_DPU_FINGERPRINT_DIM;
+			WRITE_ONCE(ctx->fp_dim_saved, !doze);
 			ret = msm_dpu_set_fingerprint_request(connector, req, true);
 		} else {
-			req = MSM_DPU_FINGERPRINT_DIM;
-			ret = msm_dpu_set_fingerprint_request(connector, req, false);
-		}
-		if (!ret) {
-			scoped_guard(mutex, &ctx->io_lock) {
-				ctx->fp_dim_saved = val && req == MSM_DPU_FINGERPRINT_DIM;
-				WRITE_ONCE(ctx->fp_dim_restore_pending, false);
-			}
+			WRITE_ONCE(ctx->fp_dim_saved, false);
+			ret = msm_dpu_set_fingerprint_request(connector, MSM_DPU_FINGERPRINT_DIM,
+							      false);
 		}
 	}
 
@@ -6081,10 +6051,6 @@ static int samsung_oneplus_dsc_probe(struct mipi_dsi_device *dsi)
 	ctx->panel.prepare_prev_first = true;
 
 	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_FOD)) {
-		ret = devm_work_autocancel(dev, &ctx->fp_restore_work,
-					   samsung_oneplus_fp_restore_work);
-		if (ret)
-			return ret;
 		ret = devm_work_autocancel(dev, &ctx->optical_withdraw_work,
 					   samsung_oneplus_fingerprint_withdraw_work);
 		if (ret)

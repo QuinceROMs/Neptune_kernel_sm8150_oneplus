@@ -2303,6 +2303,12 @@ static int dpu_crtc_check_fingerprint_dim(struct dpu_crtc_state *cstate)
 			connector_state->legacy_lp_mode == DRM_CONNECTOR_LEGACY_LP_DOZE ||
 			connector_state->legacy_lp_mode == DRM_CONNECTOR_LEGACY_LP_DOZE_SUSPEND;
 
+		/* Dim from the first frame of a wake, before the image is visible. */
+		if (cstate->fingerprint_request == DPU_FINGERPRINT_OFF &&
+		    connector_state->legacy_lp_mode == DRM_CONNECTOR_LEGACY_LP_ON &&
+		    kms->fingerprint_ops->dim_requested(kms->fingerprint_data))
+			cstate->fingerprint_request = DPU_FINGERPRINT_DIM_NORMAL;
+
 		switch (cstate->fingerprint_request) {
 		case DPU_FINGERPRINT_OFF:
 		case DPU_FINGERPRINT_AUTH_DONE:
@@ -3280,6 +3286,8 @@ int msm_dpu_set_fingerprint_request(struct drm_connector *connector,
 		break;
 	case MSM_DPU_FINGERPRINT_PRESS:
 		cstate->fingerprint_press_requested = enable;
+		break;
+	case MSM_DPU_FINGERPRINT_REFRESH:
 		break;
 	default:
 		ret = -EINVAL;
