@@ -757,16 +757,17 @@ int qcom_flash_pair_acquire(const struct qcom_flash_pair *pair)
 		return -EBUSY;
 
 	flash_data->pair = pair;
-	flash_data->torch_switch_enabled = false;
 	return 0;
 }
 EXPORT_SYMBOL_GPL(qcom_flash_pair_acquire);
 
 static int qcom_flash_pair_disable(const struct qcom_flash_pair *pair)
 {
+	struct qcom_flash_led *led = flcdev_to_qcom_fled(pair->leds[0]);
 	int rc, second;
 
-	rc = qcom_flash_disable(flcdev_to_qcom_fled(pair->leds[0]));
+	led->flash_data->torch_switch_enabled = false;
+	rc = qcom_flash_disable(led);
 	second = qcom_flash_disable(flcdev_to_qcom_fled(pair->leds[1]));
 
 	return rc ?: second;
@@ -1194,16 +1195,8 @@ static int qcom_flash_torch_brightness_set(struct led_classdev *led_cdev,
 	if (!led)
 		return 0;
 
-	if (!brightness) {
-		if (!flash_data->pair && led->enabled)
-			return qcom_flash_disable(led);
-		return 0;
-	}
-
 	if (!flash_data->torch_switch_enabled)
 		return 0;
-	if (flash_data->pair)
-		return -EBUSY;
 
 	current_ua = qcom_flash_torch_brightness_to_ua(led, brightness);
 	return qcom_flash_set_output_locked(led, TORCH_MODE, SW_STROBE, current_ua, 0);
@@ -1227,13 +1220,8 @@ static int qcom_flash_switch_brightness_set(struct led_classdev *led_cdev,
 
 	if (!brightness) {
 		flash_data->torch_switch_enabled = false;
-		if (flash_data->pair)
-			return 0;
 		return qcom_flash_disable_all_locked(flash_data);
 	}
-
-	if (flash_data->pair)
-		return -EBUSY;
 
 	for (i = 0; i < count; i++) {
 		if (!flash_data->leds[i])
