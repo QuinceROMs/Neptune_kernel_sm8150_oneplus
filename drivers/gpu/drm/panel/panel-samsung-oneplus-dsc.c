@@ -783,6 +783,13 @@ static int s6e3fc2x01_program_hbm(struct samsung_oneplus_dsc *ctx, bool enable, 
 
 	if (enable)
 		return samsung_oneplus_dsc_run_hbm(ctx, optical_on, ARRAY_SIZE(optical_on));
+	if (!doze) {
+		int ret = samsung_oneplus_dsc_run_hbm(ctx, s6e3fc2x01_normal,
+						      ARRAY_SIZE(s6e3fc2x01_normal));
+
+		if (ret)
+			return ret;
+	}
 	return samsung_oneplus_dsc_run_hbm(ctx, s6e3fc2x01_optical_off,
 						    ARRAY_SIZE(s6e3fc2x01_optical_off));
 }
