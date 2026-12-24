@@ -1600,7 +1600,9 @@ static bool dpu_crtc_kickoff_fingerprint(struct drm_crtc *crtc,
 	if (ret) {
 		dpu_crtc_fingerprint_hbm_off(kms, crtc, scene, false);
 		WRITE_ONCE(cstate->fingerprint_result, ret);
-		_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE, 0, false);
+		/* A dark panel refuses HBM, but the image may still be visible. */
+		if (ret != -EPIPE)
+			_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE, 0, false);
 		return false;
 	}
 
@@ -2302,6 +2304,12 @@ static int dpu_crtc_check_fingerprint_dim(struct dpu_crtc_state *cstate)
 		cstate->fingerprint_doze =
 			connector_state->legacy_lp_mode == DRM_CONNECTOR_LEGACY_LP_DOZE ||
 			connector_state->legacy_lp_mode == DRM_CONNECTOR_LEGACY_LP_DOZE_SUSPEND;
+
+		/* Dim from the first frame of a wake, before the image is visible. */
+		if (cstate->fingerprint_request == DPU_FINGERPRINT_OFF &&
+		    connector_state->legacy_lp_mode == DRM_CONNECTOR_LEGACY_LP_ON &&
+		    kms->fingerprint_ops->dim_requested(kms->fingerprint_data))
+			cstate->fingerprint_request = DPU_FINGERPRINT_DIM_NORMAL;
 
 		switch (cstate->fingerprint_request) {
 		case DPU_FINGERPRINT_OFF:
@@ -3280,6 +3288,8 @@ int msm_dpu_set_fingerprint_request(struct drm_connector *connector,
 		break;
 	case MSM_DPU_FINGERPRINT_PRESS:
 		cstate->fingerprint_press_requested = enable;
+		break;
+	case MSM_DPU_FINGERPRINT_REFRESH:
 		break;
 	default:
 		ret = -EINVAL;

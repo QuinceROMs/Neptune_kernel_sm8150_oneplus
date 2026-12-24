@@ -39,6 +39,7 @@ enum msm_dpu_fingerprint_request {
 	MSM_DPU_FINGERPRINT_PRESS,
 	MSM_DPU_FINGERPRINT_DIM_DOZE,
 	MSM_DPU_FINGERPRINT_AUTH_DONE,
+	MSM_DPU_FINGERPRINT_REFRESH,
 };
 
 enum msm_dpu_fingerprint_scene {
@@ -47,6 +48,7 @@ enum msm_dpu_fingerprint_scene {
 };
 
 struct msm_dpu_fingerprint_panel_ops {
+	bool (*dim_requested)(void *data);
 	int (*read_dim_alpha)(void *data, enum msm_dpu_fingerprint_scene scene);
 	int (*set_hbm)(void *data, enum msm_dpu_fingerprint_scene scene, bool enable);
 	void (*report_ready)(void *data, bool ready);
