@@ -717,6 +717,11 @@ static irqreturn_t dash_irq(int irq, void *data)
 {
 	struct oneplus_dash *dash = data;
 
+	/* Replies latch an edge on the shared line. A request keeps it high. */
+	usleep_range(2000, 2100);
+	if (gpiod_get_value_cansleep(dash->data) != 1)
+		return IRQ_HANDLED;
+
 	if (atomic_cmpxchg(&dash->irq_state, DASH_IRQ_ARMED, DASH_IRQ_PENDING) ==
 	    DASH_IRQ_ARMED) {
 		disable_irq_nosync(irq);
@@ -1936,9 +1941,9 @@ static int dash_probe(struct i2c_client *client)
 	dash->irq = gpiod_to_irq(dash->data);
 	if (dash->irq < 0)
 		return dev_err_probe(dev, dash->irq, "MCU IRQ mapping\n");
-	ret = devm_request_irq(dev, dash->irq, dash_irq,
-			       IRQF_TRIGGER_RISING | IRQF_NO_AUTOEN, "dash-mcu",
-			       dash);
+	ret = devm_request_threaded_irq(dev, dash->irq, NULL, dash_irq,
+					IRQF_TRIGGER_RISING | IRQF_ONESHOT |
+					IRQF_NO_AUTOEN, "dash-mcu", dash);
 	if (ret)
 		return dev_err_probe(dev, ret, "MCU interrupt\n");
 
