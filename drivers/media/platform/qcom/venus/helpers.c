@@ -838,6 +838,14 @@ int venus_helper_get_bufreq(struct venus_inst *inst, u32 type,
 		break;
 	}
 
+	/* The iris1 encoder firmware reports garbage in the frame buffer counts. */
+	if (!ret && IS_IRIS1(inst->core) &&
+	    inst->session_type == VIDC_SESSION_TYPE_ENC &&
+	    (type == HFI_BUFFER_INPUT || type == HFI_BUFFER_OUTPUT)) {
+		req->count_actual = type == HFI_BUFFER_INPUT ? 4 : 5;
+		hfi_bufreq_set_count_min(req, ver, req->count_actual);
+	}
+
 	return ret;
 }
 EXPORT_SYMBOL_GPL(venus_helper_get_bufreq);
