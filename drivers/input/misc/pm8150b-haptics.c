@@ -94,7 +94,6 @@ struct pm8150b_haptics {
 	unsigned int generation;
 	unsigned int timer_generation;
 	int requested;
-	u16 gain;
 	bool blocked;
 	bool fault;
 	struct work_struct work;
@@ -224,11 +223,10 @@ static int hap_hw_init(struct pm8150b_haptics *hap)
 			    BIT(7) | BIT(6) | BIT(5) | BIT(3) | 4);
 }
 
-static int hap_set_voltage(struct pm8150b_haptics *hap, u32 voltage, u16 gain)
+static int hap_set_voltage(struct pm8150b_haptics *hap, u32 voltage)
 {
 	u32 uv = hap->testing ? hap->rated_voltage : voltage;
 
-	uv = mult_frac(uv, gain, HAP_GAIN_MAX);
 	if (hap->limit_to_rated_voltage)
 		uv = min(uv, hap->rated_voltage);
 
@@ -236,7 +234,7 @@ static int hap_set_voltage(struct pm8150b_haptics *hap, u32 voltage, u16 gain)
 				  FIELD_PREP(HAP_VMAX_MASK, uv / HAP_VMAX_STEP_UV));
 }
 
-static int hap_start(struct pm8150b_haptics *hap, struct hap_effect *effect, u16 gain)
+static int hap_start(struct pm8150b_haptics *hap, struct hap_effect *effect)
 {
 	const struct hap_pattern *p = effect->pattern;
 	struct regmap *map = hap->map;
@@ -252,7 +250,7 @@ static int hap_start(struct pm8150b_haptics *hap, struct hap_effect *effect, u16
 	}
 	hap->powered = true;
 
-	ret = hap_set_voltage(hap, effect->voltage, gain);
+	ret = hap_set_voltage(hap, effect->voltage);
 	if (ret)
 		return ret;
 
@@ -339,7 +337,6 @@ static void hap_apply(struct work_struct *work)
 	struct pm8150b_haptics *hap = container_of(work, struct pm8150b_haptics, work);
 	struct hap_effect effect = {};
 	unsigned int generation;
-	u16 gain;
 	int ret;
 
 	guard(mutex)(&hap->io_lock);
@@ -347,13 +344,12 @@ static void hap_apply(struct work_struct *work)
 		if (hap->blocked || hap->fault)
 			return;
 		generation = hap->generation;
-		gain = hap->gain;
 		if (hap->requested >= 0)
 			effect = hap->slots[hap->requested];
 	}
 
-	if (hap->active.length && hap->playing == generation && gain) {
-		ret = hap_set_voltage(hap, hap->active.voltage, gain);
+	if (hap->active.length && hap->playing == generation) {
+		ret = hap_set_voltage(hap, effect.voltage);
 		if (ret)
 			hap_stop(hap, false);
 		return;
@@ -361,10 +357,10 @@ static void hap_apply(struct work_struct *work)
 
 	hrtimer_cancel(&hap->timer);
 	hap_stop(hap, true);
-	if (!effect.length || !effect.voltage || !gain)
+	if (!effect.length || !effect.voltage)
 		return;
 
-	ret = hap_start(hap, &effect, gain);
+	ret = hap_start(hap, &effect);
 	if (ret) {
 		hap_stop(hap, false);
 		dev_err_ratelimited(hap->dev, "playback failed: %d\n", ret);
@@ -492,14 +488,13 @@ static void hap_gain(struct input_dev *input, u16 gain)
 	struct pm8150b_haptics *hap = input_get_drvdata(input);
 
 	guard(spinlock_irqsave)(&hap->lock);
-	hap->gain = min_t(u16, gain, HAP_GAIN_MAX);
-	if (!hap->blocked && !hap->fault && hap->requested >= 0) {
-		if (!hap->gain) {
-			hap->requested = -1;
-			hap->generation++;
-		}
-		queue_work(system_highpri_wq, &hap->work);
-	}
+	if (!gain || hap->blocked || hap->fault || hap->requested < 0)
+		return;
+
+	/* The HAL sends the same level in the effect: replace it, do not scale. */
+	hap->slots[hap->requested].voltage =
+		mult_frac(hap->voltage, min_t(u16, gain, HAP_GAIN_MAX), HAP_GAIN_MAX);
+	queue_work(system_highpri_wq, &hap->work);
 }
 
 static int hap_frequency_show(struct seq_file *m, void *v)
@@ -572,7 +567,6 @@ static int hap_probe(struct platform_device *pdev)
 
 	hap->dev = dev;
 	hap->requested = -1;
-	hap->gain = HAP_GAIN_MAX;
 	hap->map = dev_get_regmap(dev->parent, NULL);
 	if (!hap->map)
 		return -ENODEV;
