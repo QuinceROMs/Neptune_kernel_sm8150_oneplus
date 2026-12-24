@@ -81,7 +81,7 @@ struct pm8150b_haptics {
 	struct regulator *supply;
 	struct regmap *map;
 	u32 base;
-	u32 nominal_period;
+	u32 period;
 	u32 voltage;
 	u32 rated_voltage;
 	struct hap_pattern patterns[HAP_SLOT_COUNT];
@@ -111,8 +111,23 @@ struct pm8150b_haptics {
 	bool limit_to_rated_voltage;
 };
 
-static int hap_read_drive(struct fwnode_handle *node, u32 *period, u32 *voltage)
+static int hap_read_resonance(struct pm8150b_haptics *hap, u32 *ticks)
 {
+	u8 raw[2];
+	int ret;
+
+	ret = regmap_bulk_read(hap->map, hap->base + HAP_RESONANCE, raw, sizeof(raw));
+	if (ret)
+		return ret;
+
+	*ticks = raw[0] | ((raw[1] & 0xf0) << 4);
+	return *ticks ? 0 : -ENODATA;
+}
+
+static int hap_read_drive(struct pm8150b_haptics *hap, struct fwnode_handle *node,
+			  u32 *period, u32 *voltage)
+{
+	u32 ticks;
 	int ret;
 
 	ret = fwnode_property_read_u32(node, "qcom,lra-period-us", period);
@@ -125,6 +140,10 @@ static int hap_read_drive(struct fwnode_handle *node, u32 *period, u32 *voltage)
 	if (*period < HAP_RATE_STEP_US || *period > HAP_MAX_PERIOD_US ||
 	    *voltage < HAP_VMAX_STEP_UV || *voltage > HAP_MAX_VOLTAGE_UV)
 		return -ERANGE;
+
+	/* The boot loader leaves the resonance here, the nominal period can be far off. */
+	if (!hap_read_resonance(hap, &ticks))
+		*period = ticks * HAP_RATE_STEP_US;
 
 	return 0;
 }
@@ -143,7 +162,7 @@ static int hap_read_pattern(struct pm8150b_haptics *hap, struct fwnode_handle *n
 	if (p->length)
 		return -EEXIST;
 
-	ret = hap_read_drive(node, &p->period, &p->voltage);
+	ret = hap_read_drive(hap, node, &p->period, &p->voltage);
 	if (ret)
 		return ret;
 	count = fwnode_property_count_u8(node, "qcom,waveform");
@@ -176,19 +195,6 @@ static int hap_read_pattern(struct pm8150b_haptics *hap, struct fwnode_handle *n
 	return 0;
 }
 
-static int hap_read_resonance(struct pm8150b_haptics *hap, u32 *ticks)
-{
-	u8 raw[2];
-	int ret;
-
-	ret = regmap_bulk_read(hap->map, hap->base + HAP_RESONANCE, raw, sizeof(raw));
-	if (ret)
-		return ret;
-
-	*ticks = raw[0] | ((raw[1] & 0xf0) << 4);
-	return *ticks ? 0 : -ENODATA;
-}
-
 static int hap_hw_init(struct pm8150b_haptics *hap)
 {
 	struct regmap *map = hap->map;
@@ -219,8 +225,7 @@ static int hap_hw_init(struct pm8150b_haptics *hap)
 	if (ret)
 		return ret;
 
-	return regmap_write(map, base + HAP_AUTO_RES,
-			    BIT(7) | BIT(6) | BIT(5) | BIT(3) | 4);
+	return regmap_write(map, base + HAP_AUTO_RES, BIT(6) | BIT(5) | BIT(3) | 4);
 }
 
 static int hap_set_voltage(struct pm8150b_haptics *hap, u32 voltage)
@@ -239,7 +244,7 @@ static int hap_start(struct pm8150b_haptics *hap, struct hap_effect *effect)
 	const struct hap_pattern *p = effect->pattern;
 	struct regmap *map = hap->map;
 	u32 base = hap->base;
-	u32 ticks;
+	u32 ticks = (p ? p->period : hap->period) / HAP_RATE_STEP_US;
 	u8 rate[2];
 	int ret;
 
@@ -254,17 +259,9 @@ static int hap_start(struct pm8150b_haptics *hap, struct hap_effect *effect)
 	if (ret)
 		return ret;
 
-	/* Keep measured resonance for sustained output and nominal fallback. */
-	if (p)
-		ticks = p->period / HAP_RATE_STEP_US;
-	else if (hap_read_resonance(hap, &ticks))
-		ticks = hap->nominal_period / HAP_RATE_STEP_US;
 	rate[0] = ticks;
 	rate[1] = ticks >> 8;
 	ret = regmap_bulk_write(map, base + HAP_RATE, rate, sizeof(rate));
-	if (ret)
-		return ret;
-	ret = regmap_update_bits(map, base + HAP_AUTO_RES, BIT(7), p ? 0 : BIT(7));
 	if (ret)
 		return ret;
 	ret = regmap_update_bits(map, base + HAP_BRAKE_ENABLE, BIT(0), p && p->brake);
@@ -580,7 +577,7 @@ static int hap_probe(struct platform_device *pdev)
 	ret = device_property_read_u32(dev, "reg", &hap->base);
 	if (ret)
 		return ret;
-	ret = hap_read_drive(dev_fwnode(dev), &hap->nominal_period, &hap->voltage);
+	ret = hap_read_drive(hap, dev_fwnode(dev), &hap->period, &hap->voltage);
 	if (ret)
 		return ret;
 	ret = device_property_read_u32(dev, "qcom,motor-vmax-microvolt", &hap->rated_voltage);
