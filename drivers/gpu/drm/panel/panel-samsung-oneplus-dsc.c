@@ -462,7 +462,8 @@ static int samsung_oneplus_dsc_send_cmd_set_mode(struct samsung_oneplus_dsc *ctx
 		if (ret)
 			return ret;
 		if (cmds[i].wait_ms)
-			fsleep(cmds[i].wait_ms * USEC_PER_MSEC);
+			usleep_range(cmds[i].wait_ms * USEC_PER_MSEC,
+				     cmds[i].wait_ms * USEC_PER_MSEC + 10);
 	}
 
 	return 0;
@@ -4972,7 +4973,8 @@ void samsung_oneplus_wait_te(struct drm_connector *connector, unsigned int delay
 			   drm_crtc_vblank_count(crtc) != seq, msecs_to_jiffies(17));
 	drm_crtc_vblank_put(crtc);
 
-	fsleep(delay_us);
+	if (delay_us)
+		usleep_range(delay_us, delay_us + 100);
 }
 EXPORT_SYMBOL_GPL(samsung_oneplus_wait_te);
 
