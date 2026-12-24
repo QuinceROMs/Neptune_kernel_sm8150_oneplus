@@ -769,12 +769,7 @@ static ssize_t store_##file_name					\
 	return ret >= 0 ? count : ret;					\
 }
 
-static ssize_t store_scaling_min_freq(struct cpufreq_policy *policy,
-				      const char *buf, size_t count)
-{
-	return count;
-}
-
+store_one(scaling_min_freq, min);
 store_one(scaling_max_freq, max);
 
 /*
