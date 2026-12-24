@@ -247,8 +247,7 @@ static int sofef03f_dim_alpha(void *data, enum msm_dpu_fingerprint_scene scene)
 	unsigned int i;
 
 	guard(mutex)(&ctx->io_lock);
-	if (scene == MSM_DPU_FINGERPRINT_NORMAL ? !sofef03f_lit(ctx) :
-						  ctx->power == MSM_DPU_PANEL_OFF)
+	if (scene == MSM_DPU_FINGERPRINT_DOZE && ctx->power == MSM_DPU_PANEL_OFF)
 		return -EPIPE;
 
 	for (i = 1; i < count; i++) {
@@ -608,17 +607,19 @@ static const struct drm_panel_funcs sofef03f_funcs = {
 static int sofef03f_set_brightness(struct backlight_device *bl)
 {
 	struct sofef03f *ctx = bl_get_data(bl);
+	bool dark;
 
 	guard(mutex)(&ctx->io_lock);
 	if (backlight_is_blank(bl))
 		return 0;
 
+	dark = !ctx->brightness;
 	ctx->brightness = backlight_get_brightness(bl);
 	if (ctx->power != MSM_DPU_PANEL_ON)
 		return 0;
-	if (ctx->brightness && ctx->waking) {
+	if (ctx->brightness && (ctx->waking || dark)) {
 		ctx->waking = false;
-		if (ctx->fod == SOFEF03F_FOD_ON)
+		if (ctx->fod == SOFEF03F_FOD_ON || samsung_oneplus_fod_dim_requested())
 			samsung_oneplus_fod_refresh();
 	}
 	if (ctx->fod == SOFEF03F_FOD_RESTORE ||

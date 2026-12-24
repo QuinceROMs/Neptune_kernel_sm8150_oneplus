@@ -997,8 +997,6 @@ static int samsung_oneplus_fingerprint_alpha(void *data,
 			return -EPIPE;
 		if (READ_ONCE(ctx->aod_requested_mode) != 2)
 			return -EOPNOTSUPP;
-	} else if (!samsung_oneplus_fp_lit(ctx)) {
-		return -EPIPE;
 	}
 
 	return samsung_oneplus_effective_alpha(ctx);
@@ -4227,9 +4225,9 @@ static int samsung_oneplus_dsc_bl_update_status(struct backlight_device *bl)
 		return 0;
 	}
 
-	if (brightness && ctx->fp_waking) {
+	if (brightness && (ctx->fp_waking || !prev_brightness)) {
 		ctx->fp_waking = false;
-		if (ctx->optical_hbm)
+		if (ctx->optical_hbm || READ_ONCE(ctx->fp_dim_saved))
 			samsung_oneplus_fod_refresh();
 	}
 

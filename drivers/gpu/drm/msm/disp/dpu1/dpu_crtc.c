@@ -1600,7 +1600,9 @@ static bool dpu_crtc_kickoff_fingerprint(struct drm_crtc *crtc,
 	if (ret) {
 		dpu_crtc_fingerprint_hbm_off(kms, crtc, scene, false);
 		WRITE_ONCE(cstate->fingerprint_result, ret);
-		_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE, 0, false);
+		/* A dark panel refuses HBM, but the image may still be visible. */
+		if (ret != -EPIPE)
+			_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE, 0, false);
 		return false;
 	}
 
