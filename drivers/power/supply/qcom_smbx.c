@@ -810,6 +810,7 @@ static void smb5_kick_usb_therm_work(struct smb_chip *chip)
 }
 
 static void smb5_dash_input_changed(struct smb_chip *chip, bool cable_edge);
+static int smb5_get_usb_present(struct smb_chip *chip, int *present);
 static int smb5_get_battery_health(struct smb_chip *chip, int *val);
 static void smb5_schedule_charge_guard(struct smb_chip *chip);
 static void smb5_pd_input_changed(struct smb_chip *chip);
@@ -1326,6 +1327,32 @@ static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static bool smb5_host_detected(struct smb_chip *chip)
+{
+	unsigned int apsd;
+
+	return !smb_read_apsd_result(chip, &apsd) &&
+	       (apsd & (CDP_CHARGER_BIT | SDP_CHARGER_BIT));
+}
+
+/*
+ * The detection needs the data lines to itself, and a wall charger that shorts
+ * them looks like a bus reset to the controller.
+ */
+static void smb5_update_data_role(struct smb_chip *chip)
+{
+	struct usb_role_switch *role_switch;
+	int present;
+
+	lockdep_assert_held(&chip->dash_icl.lock);
+	if (!chip->data_controller || smb5_get_usb_present(chip, &present))
+		return;
+
+	role_switch = usb_role_switch_find_by_fwnode(chip->data_controller);
+	usb_role_switch_hold_device(role_switch, present && !smb5_host_detected(chip));
+	usb_role_switch_put(role_switch);
+}
+
 static irqreturn_t smb_handle_supply_change(int irq, void *data)
 {
 	struct smb_chip *chip = data;
@@ -1347,6 +1374,7 @@ static irqreturn_t smb_handle_supply_change(int irq, void *data)
 				    !chip->dash_icl.charge_steps)
 					smb5_guard_low_current(chip);
 			}
+			smb5_update_data_role(chip);
 			smb5_update_charge_limits_locked(chip);
 		}
 		smb5_kick_usb_therm_work(chip);
@@ -1627,15 +1655,6 @@ static int smb5_get_input_current_limit(struct smb_chip *chip, int *ua)
 	return 0;
 }
 
-static bool smb5_usb_host_enumerating(struct smb_chip *chip)
-{
-	enum usb_device_state state;
-
-	return chip->data_controller &&
-	       !usb_gadget_get_state_by_fwnode(chip->data_controller, &state) &&
-	       state >= USB_STATE_DEFAULT;
-}
-
 static int smb5_classify_usb(struct smb_chip *chip, int *val, const char **name)
 {
 	unsigned int stat;
@@ -1672,9 +1691,6 @@ static int smb5_classify_usb(struct smb_chip *chip, int *val, const char **name)
 	case FLOAT_CHARGER_BIT:
 	case DCP_CHARGER_BIT | QC_2P0_BIT:
 	case DCP_CHARGER_BIT | QC_3P0_BIT:
-		/* A host has already started enumeration on this physical port. */
-		if (smb5_usb_host_enumerating(chip))
-			break;
 		if (stat & QC_3P0_BIT)
 			*name = "USB_HVDCP_3";
 		else if (stat & QC_2P0_BIT)
@@ -1727,7 +1743,7 @@ static int smb5_get_legacy_usb_online(struct smb_chip *chip, bool pc_port,
 		*online = pc_port;
 		break;
 	case POWER_SUPPLY_USB_TYPE_UNKNOWN:
-		*online = pc_port && smb5_usb_host_enumerating(chip);
+		*online = 0;
 		break;
 	default:
 		*online = !pc_port;
@@ -6143,8 +6159,10 @@ static int smb_probe(struct platform_device *pdev)
 				return rc;
 			enable_delayed_work(&chip->pd_icl.pps_work);
 		}
-		scoped_guard(mutex, &chip->dash_icl.lock)
+		scoped_guard(mutex, &chip->dash_icl.lock) {
+			smb5_update_data_role(chip);
 			smb5_update_charge_limits_locked(chip);
+		}
 		if (chip->is_guacamole) {
 			rc = devm_add_action(chip->dev, smb5_disable_delayed_work,
 					     &chip->usb_therm_work);
