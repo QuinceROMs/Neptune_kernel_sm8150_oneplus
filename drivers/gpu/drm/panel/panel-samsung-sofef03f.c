@@ -300,8 +300,11 @@ static int sofef03f_fod_hbm(void *data, enum msm_dpu_fingerprint_scene scene, bo
 		return -ENODEV;
 
 	guard(mutex)(&ctx->io_lock);
-	if (!enable)
+	if (!enable) {
+		if (!doze && ctx->brightness)
+			samsung_oneplus_wait_te(ctx->connector, 0);
 		return sofef03f_fod_off(ctx);
+	}
 
 	if (ctx->power == MSM_DPU_PANEL_OFF ||
 	    (doze && ctx->power == MSM_DPU_PANEL_ON) ||

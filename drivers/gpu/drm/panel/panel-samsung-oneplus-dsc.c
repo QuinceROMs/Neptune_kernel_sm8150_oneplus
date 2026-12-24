@@ -1607,6 +1607,8 @@ static int samsung_oneplus_fingerprint_hbm(void *data, enum msm_dpu_fingerprint_
 			return 0;
 		}
 
+		if (!doze && ctx->brightness)
+			samsung_oneplus_wait_te(ctx->connector, 0);
 		ret = samsung_oneplus_dsc_hbm_restore(ctx, doze);
 		if (ret) {
 			samsung_oneplus_dsc_write_brightness(ctx, 0);
