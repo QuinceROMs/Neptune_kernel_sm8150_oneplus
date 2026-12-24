@@ -173,6 +173,8 @@
 #define CDP_CHARGER_BIT					BIT(2)
 #define OCP_CHARGER_BIT					BIT(1)
 #define SDP_CHARGER_BIT					BIT(0)
+#define WALL_CHARGER_MASK				(FLOAT_CHARGER_BIT | DCP_CHARGER_BIT | \
+							 OCP_CHARGER_BIT)
 
 #define USBIN_CMD_IL					0x340
 #define USBIN_SUSPEND_BIT				BIT(0)
@@ -2860,7 +2862,7 @@ static int smb5_dash_input_ready(struct smb_chip *chip)
 	ret = smb_read_apsd_result(chip, &apsd);
 	if (ret)
 		return ret;
-	if (apsd != DCP_CHARGER_BIT)
+	if (!apsd || (apsd & ~WALL_CHARGER_MASK))
 		return -EOPNOTSUPP;
 	ret = smb5_dash_hc_mode(chip);
 	if (ret)
