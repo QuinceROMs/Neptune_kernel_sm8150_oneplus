@@ -39,7 +39,6 @@
 #include <linux/regmap.h>
 #include <linux/thermal.h>
 #include <linux/types.h>
-#include <linux/uaccess.h>
 #include <linux/usb/gadget.h>
 #include <linux/usb/pd.h>
 #include <linux/usb/role.h>
@@ -454,10 +453,9 @@
 #define SMB5_USB_THERM_COOL_DIE_MC			55000
 #define SMB5_USB_THERM_COOL_POLL_MS			5000
 #define SMB5_USB_THERM_IDLE_OFF_POLL_MS			15000
-#define SMB5_SKIN_FASTCHG_THD_DEFAULT			41000
-#define SMB5_SKIN_FASTCHG_LCDOFF_THD_DEFAULT		45000
-#define SMB5_SKIN_NORCHG_THD_DEFAULT			41000
-#define SMB5_SKIN_NORCHG_LCDOFF_THD_DEFAULT		45000
+#define SMB5_SKIN_DERATE_START_MC			50000
+#define SMB5_SKIN_DERATE_END_MC				55000
+#define SMB5_SKIN_HOT_MC				70000
 /* The voltage on the SMB5 USBIN current-sense channel is 0.2 V/A. */
 #define SMB5_USBIN_UV_TO_UA				5
 #define SMB5_MID_VALID_MIN_UV				1000000
@@ -715,11 +713,6 @@ enum smb5_charge_guard_state {
  * @usb_conn_lock:	Serializes the OTG setting and thermal source restriction
  * @usb_vbus_cutoff:	Optional external VBUS cutoff GPIO
  * @usb_vbus_disconnected: External VBUS cutoff is asserted
- * @skin_temp_dir:	Procfs directory for skin temperature thresholds
- * @fastchg_thd:	Fast-charge skin temperature threshold
- * @fastchg_lcdoff_thd:	LCD-off fast-charge skin temperature threshold
- * @norchg_thd:		Normal-charge skin temperature threshold
- * @norchg_lcdoff_thd:	LCD-off normal-charge skin temperature threshold
  * @cool_down:		Thermal cool-down throttling level
  * @charging_enabled:	Userspace charging enable flag
  * @mmi_charging_enable: MMI factory charging enable flag
@@ -786,11 +779,6 @@ struct smb_chip {
 	struct mutex usb_conn_lock; /* Serializes the connector policy. */
 	struct gpio_desc *usb_vbus_cutoff;
 	bool usb_vbus_disconnected;
-	struct proc_dir_entry *skin_temp_dir;
-	int fastchg_thd;
-	int fastchg_lcdoff_thd;
-	int norchg_thd;
-	int norchg_lcdoff_thd;
 	int cool_down;
 	bool charging_enabled;
 	bool mmi_charging_enable;
@@ -4355,11 +4343,8 @@ static unsigned int smb5_board_limit(int mc, int start_mc, int end_mc)
 static bool smb5_sample_board(struct smb_chip *chip)
 {
 	struct smb5_therm_state *st = &chip->therm;
-	bool lit = !IS_REACHABLE(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_DSC) ||
-		   samsung_oneplus_panel_get_power_state() == MSM_DPU_PANEL_ON;
-	bool dash = oneplus_dash_is_active();
 	unsigned int ua;
-	int skin = 0, die = 0, end_mc, ret, err;
+	int skin = 0, die = 0, ret, err;
 
 	lockdep_assert_held(&chip->usb_conn_lock);
 	if (!chip->skin_chan)
@@ -4368,10 +4353,10 @@ static bool smb5_sample_board(struct smb_chip *chip)
 	ret = iio_read_channel_processed(chip->skin_chan, &skin);
 	err = iio_read_channel_processed(chip->die_chan, &die);
 	guard(mutex)(&chip->dash_icl.lock);
-	if ((!ret && skin >= 50000) || (!err && die >= 80000))
+	if ((!ret && skin >= SMB5_SKIN_HOT_MC) || (!err && die >= 80000))
 		st->board_hot = true;
 	else if (!ret && !err && skin > -40000 && die > -40000 &&
-		 skin < 45000 && die < 75000)
+		 skin < SMB5_SKIN_DERATE_END_MC && die < 75000)
 		st->board_hot = false;
 	st->board_cool = !ret && !err && skin > -40000 && die > -40000 &&
 			 skin < SMB5_USB_THERM_COOL_SKIN_MC &&
@@ -4380,15 +4365,8 @@ static bool smb5_sample_board(struct smb_chip *chip)
 	if (ret || err || skin <= -40000 || die <= -40000) {
 		ua = SDP_CURRENT_UA;
 	} else {
-		if (dash)
-			end_mc = lit ? READ_ONCE(chip->fastchg_thd) :
-				 READ_ONCE(chip->fastchg_lcdoff_thd);
-		else
-			end_mc = lit ? READ_ONCE(chip->norchg_thd) :
-				 READ_ONCE(chip->norchg_lcdoff_thd);
-		end_mc = min(end_mc, lit ? SMB5_SKIN_NORCHG_THD_DEFAULT :
-					   SMB5_SKIN_NORCHG_LCDOFF_THD_DEFAULT);
-		ua = min(smb5_board_limit(skin, end_mc - 6000, end_mc),
+		ua = min(smb5_board_limit(skin, SMB5_SKIN_DERATE_START_MC,
+					  SMB5_SKIN_DERATE_END_MC),
 			 smb5_board_limit(die, 65000, 80000));
 	}
 	if (st->board_ua == ua)
@@ -5129,89 +5107,6 @@ static const struct power_supply_desc smb5_bms_desc = {
 	.get_property = smb5_get_bms_property,
 };
 
-static ssize_t smb5_skin_thd_read(struct file *file, char __user *buf,
-				  size_t count, loff_t *ppos)
-{
-	int *thd = pde_data(file_inode(file));
-	char tmp[16];
-	int len;
-
-	len = scnprintf(tmp, sizeof(tmp), "%d\n", READ_ONCE(*thd));
-	return simple_read_from_buffer(buf, count, ppos, tmp, len);
-}
-
-static ssize_t smb5_skin_thd_write(struct file *file, const char __user *buf,
-				   size_t count, loff_t *ppos)
-{
-	int *thd = pde_data(file_inode(file));
-	char tmp[64], *cursor = tmp, *field;
-	int first = 0, prev = INT_MAX, val, n = 0;
-
-	if (!count || count >= sizeof(tmp))
-		return -EINVAL;
-	if (copy_from_user(tmp, buf, count))
-		return -EFAULT;
-	tmp[count] = '\0';
-
-	/* Some vendor clients send descending trigger/recovery pairs in C. */
-	while ((field = strsep(&cursor, " \t\n"))) {
-		if (!*field)
-			continue;
-		if (kstrtoint(field, 10, &val) || val < 0)
-			return -EINVAL;
-		if (val <= 100)
-			val *= 1000;
-		if (val < 25000 || val > 100000 || val > prev)
-			return -EINVAL;
-		if (!n++)
-			first = val;
-		prev = val;
-	}
-	if (n != 1 && n != 4 && n != 6)
-		return -EINVAL;
-	WRITE_ONCE(*thd, first);
-	return count;
-}
-
-static const struct proc_ops smb5_skin_thd_proc_ops = {
-	.proc_read = smb5_skin_thd_read,
-	.proc_write = smb5_skin_thd_write,
-	.proc_lseek = noop_llseek,
-};
-
-static void smb5_remove_skin_temp_proc(void *data)
-{
-	proc_remove(data);
-}
-
-static int smb5_register_skin_temp_proc(struct smb_chip *chip)
-{
-	struct proc_dir_entry *dir;
-
-	if (!IS_ENABLED(CONFIG_PROC_FS) || !chip->is_guacamole)
-		return 0;
-
-	dir = proc_mkdir("skin_temp_thrd", NULL);
-	if (!dir)
-		return -ENOMEM;
-
-	chip->skin_temp_dir = dir;
-	if (!proc_create_data("fastchg_thd", 0644, dir,
-			      &smb5_skin_thd_proc_ops, &chip->fastchg_thd) ||
-	    !proc_create_data("fastchg_lcdoff_thd", 0644, dir,
-			      &smb5_skin_thd_proc_ops, &chip->fastchg_lcdoff_thd) ||
-	    !proc_create_data("norchg_thd", 0644, dir,
-			      &smb5_skin_thd_proc_ops, &chip->norchg_thd) ||
-	    !proc_create_data("norchg_lcdoff_thd", 0644, dir,
-			      &smb5_skin_thd_proc_ops, &chip->norchg_lcdoff_thd)) {
-		proc_remove(dir);
-		chip->skin_temp_dir = NULL;
-		return -ENOMEM;
-	}
-
-	return devm_add_action_or_reset(chip->dev, smb5_remove_skin_temp_proc, dir);
-}
-
 static DEFINE_MUTEX(oplus_chg_lock);
 static struct smb_chip *oplus_chg_chip;
 static int oplus_mmi_charging_enable = 1;
@@ -5855,10 +5750,6 @@ static int smb5_register_battery_supply(struct smb_chip *chip)
 			return PTR_ERR(chip->bms_psy);
 	}
 
-	ret = smb5_register_skin_temp_proc(chip);
-	if (ret)
-		return ret;
-
 	ret = smb5_register_fg_telemetry(chip);
 	if (ret)
 		return ret;
@@ -6083,10 +5974,6 @@ static int smb_probe(struct platform_device *pdev)
 	chip->therm.fcc_ua = chip->batt_limits->needs_curve ? SDP_CURRENT_UA :
 			     SMB5_FCC_BOOT_SAFE_UA;
 	chip->therm.fv_uv = SMB5_FLOAT_VOLTAGE_DEFAULT_UV;
-	chip->fastchg_thd = SMB5_SKIN_FASTCHG_THD_DEFAULT;
-	chip->fastchg_lcdoff_thd = SMB5_SKIN_FASTCHG_LCDOFF_THD_DEFAULT;
-	chip->norchg_thd = SMB5_SKIN_NORCHG_THD_DEFAULT;
-	chip->norchg_lcdoff_thd = SMB5_SKIN_NORCHG_LCDOFF_THD_DEFAULT;
 
 	chip->regmap = dev_get_regmap(pdev->dev.parent, NULL);
 	if (!chip->regmap)
