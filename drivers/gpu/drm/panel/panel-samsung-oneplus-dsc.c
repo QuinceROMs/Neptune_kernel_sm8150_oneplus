@@ -45,6 +45,7 @@
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
+#include <drm/drm_vblank.h>
 #include <drm/msm_dpu.h>
 #include <drm/oplus_display.h>
 #include <drm/panel-samsung-oneplus.h>
@@ -758,7 +759,7 @@ static int s6e3fc2x01_program_hbm(struct samsung_oneplus_dsc *ctx, bool enable, 
 		DSC_DCS_LONG(0, 0xf0, 0x5a, 0x5a),
 		DSC_SHORT(0, 0xb0, 0x08),
 		DSC_SHORT(0, 0xb7, 0x12),
-		DSC_DCS_LONG(doze ? 32 : 16, 0xf0, 0xa5, 0xa5),
+		DSC_DCS_LONG(32, 0xf0, 0xa5, 0xa5),
 		DSC_DCS_LONG(0, 0xf0, 0x5a, 0x5a),
 		DSC_DCS_LONG(0, 0xb7, 0x00, 0x01, 0x5b),
 		DSC_DCS_LONG(0, 0xf0, 0xa5, 0xa5),
@@ -1626,6 +1627,9 @@ static int samsung_oneplus_fingerprint_hbm(void *data, enum msm_dpu_fingerprint_
 		if (ret)
 			return ret;
 	}
+
+	if (!doze)
+		samsung_oneplus_wait_te(ctx->connector, ctx->s6e3fc2x01 ? 0 : 6500);
 
 	ctx->optical_hbm = true;
 	ctx->optical_scene = scene;
@@ -4978,6 +4982,23 @@ static int oplus_panel_fod_request(enum msm_dpu_fingerprint_request req, bool en
 	drm_dev_put(dev);
 	return ret;
 }
+
+void samsung_oneplus_wait_te(struct drm_connector *connector, unsigned int delay_us)
+{
+	struct drm_crtc *crtc = connector->state ? connector->state->crtc : NULL;
+	u64 seq;
+
+	if (!crtc || drm_crtc_vblank_get(crtc))
+		return;
+
+	seq = drm_crtc_vblank_count(crtc);
+	wait_event_timeout(*drm_crtc_vblank_waitqueue(crtc),
+			   drm_crtc_vblank_count(crtc) != seq, msecs_to_jiffies(17));
+	drm_crtc_vblank_put(crtc);
+
+	fsleep(delay_us);
+}
+EXPORT_SYMBOL_GPL(samsung_oneplus_wait_te);
 
 static int oplus_apply_dimlayer_hbm(u32 val)
 {

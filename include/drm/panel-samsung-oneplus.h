@@ -9,6 +9,7 @@
 int samsung_oneplus_register_fod(struct drm_connector *connector,
 				 const struct msm_dpu_fingerprint_panel_ops *ops, void *data);
 void samsung_oneplus_unregister_fod(struct drm_connector *connector);
+void samsung_oneplus_wait_te(struct drm_connector *connector, unsigned int delay_us);
 unsigned int oneplus_panel_get_refresh_rate(void);
 enum msm_dpu_panel_power_state samsung_oneplus_panel_get_power_state(void);
 bool samsung_oneplus_panel_notify_vrefresh(unsigned int vrefresh);

@@ -17,7 +17,6 @@
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
-#include <drm/drm_vblank.h>
 #include <drm/panel-samsung-oneplus.h>
 
 enum sofef03f_fod_state {
@@ -261,30 +260,6 @@ static int sofef03f_dim_alpha(void *data, enum msm_dpu_fingerprint_scene scene)
 	return curve[count - 1].alpha;
 }
 
-static int sofef03f_wait_te(struct drm_connector *connector)
-{
-	struct drm_crtc *crtc = connector->state ? connector->state->crtc : NULL;
-	u64 seq;
-	long left;
-	int ret;
-
-	if (!crtc)
-		return -EPIPE;
-	ret = drm_crtc_vblank_get(crtc);
-	if (ret)
-		return ret;
-
-	seq = drm_crtc_vblank_count(crtc);
-	left = wait_event_timeout(*drm_crtc_vblank_waitqueue(crtc),
-				  drm_crtc_vblank_count(crtc) != seq, msecs_to_jiffies(17));
-	drm_crtc_vblank_put(crtc);
-	if (!left)
-		return -ETIMEDOUT;
-
-	usleep_range(5500, 5600);
-	return 0;
-}
-
 static int sofef03f_fod_off(struct sofef03f *ctx)
 {
 	int ret;
@@ -334,11 +309,8 @@ static int sofef03f_fod_hbm(void *data, enum msm_dpu_fingerprint_scene scene, bo
 			return ret;
 	}
 
-	if (!doze) {
-		ret = sofef03f_wait_te(ctx->connector);
-		if (ret)
-			return ret;
-	}
+	if (!doze)
+		samsung_oneplus_wait_te(ctx->connector, 5500);
 
 	ctx->fod = SOFEF03F_FOD_ON;
 	ret = sofef03f_send(ctx, sofef03f_fod_on, ARRAY_SIZE(sofef03f_fod_on), 0);
