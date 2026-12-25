@@ -33,22 +33,16 @@
 
 static DEFINE_MUTEX(ksu_rules);
 
+#ifndef SELINUX_POLICY_INSTEAD_SELINUX_SS
 static struct policydb *get_policydb(void)
 {
-    struct policydb *db;
 #ifdef KSU_COMPAT_USE_SELINUX_STATE
-#ifdef SELINUX_POLICY_INSTEAD_SELINUX_SS
-    struct selinux_policy *policy = selinux_state.policy;
-    db = &policy->policydb;
+    return &selinux_state.ss->policydb;
 #else
-    struct selinux_ss *ss = selinux_state.ss;
-    db = &ss->policydb;
+    return &policydb;
 #endif
-#else
-    db = &policydb;
-#endif
-    return db;
 }
+#endif
 
 #if ((!defined(KSU_COMPAT_USE_SELINUX_STATE)) || \
 	LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
@@ -57,16 +51,8 @@ extern int avc_ss_reset(u32 seqno);
 extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
 #endif
 // reset avc cache table, otherwise the new rules will not take effect if already denied
-static void reset_avc_cache()
+static void reset_avc_cache(u32 seqno)
 {
-	#if defined(KSU_COMPAT_USE_SELINUX_STATE)
-	u32 seqno = selinux_state.ss ? ++selinux_state.ss->latest_granting : 1;
-	#else
-	/* 4.9: no selinux_state; use a monotonic local seqno for AVC/policyload notifications */
-	static u32 ksu_avc_seqno = 1;
-	u32 seqno = ++ksu_avc_seqno;
-	#endif
-
 #if ((!defined(KSU_COMPAT_USE_SELINUX_STATE)) || \
 	LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
     avc_ss_reset(seqno);
@@ -81,7 +67,34 @@ static void reset_avc_cache()
     selinux_xfrm_notify_policyload();
 }
 
-#ifndef SELINUX_POLICY_INSTEAD_SELINUX_SS
+#ifdef SELINUX_POLICY_INSTEAD_SELINUX_SS
+// Publish an edited copy of the live policy. Caller holds policy_mutex.
+static void ksu_commit_policy(struct selinux_policy *pol,
+			      struct selinux_policy *old_pol, const char *tag)
+{
+	ksu_policydb_fixup_len(&pol->policydb, tag);
+	pol->latest_granting = old_pol->latest_granting + 1;
+
+	rcu_assign_pointer(selinux_state.policy, pol);
+	synchronize_rcu();
+	ksu_destroy_sepolicy(old_pol);
+
+	reset_avc_cache(pol->latest_granting);
+}
+
+#else
+
+static u32 ksu_next_policy_seqno(void)
+{
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
+	return selinux_state.ss ? ++selinux_state.ss->latest_granting : 1;
+#else
+	/* 4.9: no selinux_state; use a monotonic local seqno for AVC/policyload notifications */
+	static u32 ksu_avc_seqno = 1;
+
+	return ++ksu_avc_seqno;
+#endif
+}
 
 // rwlock
 #if defined(KSU_COMPAT_USE_SELINUX_STATE)
@@ -98,7 +111,7 @@ static inline const cpumask_t *ksu_get_current_cpumask_t() { return current->cpu
 static inline cpumask_t *ksu_get_current_cpumask_t() { return &current->cpus_allowed; }
 #endif
 
-#endif // #ifndef SELINUX_POLICY_INSTEAD_SELINUX_SS
+#endif // #ifdef SELINUX_POLICY_INSTEAD_SELINUX_SS
 
 static int apply_kernelsu_rules_fn(void *ptr)
 {
@@ -188,34 +201,28 @@ static int apply_kernelsu_rules_fn(void *ptr)
 
 void apply_kernelsu_rules()
 {
-	struct policydb *db;
-
 	if (!getenforce()) {
 		pr_info("SELinux permissive or disabled, apply rules!\n");
 	}
 
 #ifdef SELINUX_POLICY_INSTEAD_SELINUX_SS
-	struct selinux_policy *pol, *old_pol = selinux_state.policy;
+	struct selinux_policy *pol, *old_pol;
+
 	mutex_lock(&selinux_state.policy_mutex);
-	pol = ksu_dup_sepolicy(rcu_dereference_protected(old_pol, lockdep_is_held(&selinux_state.policy_mutex)));
-	if (!pol) {
-		pr_err("failed to dup selinux_policy\n");
-		goto out_unlock;
+	old_pol = rcu_dereference_protected(selinux_state.policy,
+					    lockdep_is_held(&selinux_state.policy_mutex));
+	pol = old_pol ? ksu_dup_sepolicy(old_pol) : ERR_PTR(-ENOENT);
+	if (IS_ERR(pol)) {
+		mutex_unlock(&selinux_state.policy_mutex);
+		pr_err("failed to dup selinux_policy: %ld\n", PTR_ERR(pol));
+		return;
 	}
-	db = &pol->policydb;
 
-	apply_kernelsu_rules_fn((void *)db);
-
-	rcu_assign_pointer(selinux_state.policy, pol);
-	synchronize_rcu();
-	ksu_destroy_sepolicy(old_pol);
-
-	reset_avc_cache();
-out_unlock:
+	apply_kernelsu_rules_fn(&pol->policydb);
+	ksu_commit_policy(pol, old_pol, "apply_kernelsu_rules");
 	mutex_unlock(&selinux_state.policy_mutex);
 #else
-
-	db = get_policydb();
+	struct policydb *db = get_policydb();
 	rwlock_t *lock = ksu_get_policy_rwlock();
 
 	if (!lock)
@@ -247,7 +254,9 @@ do_stop_machine:
 
 out_reset_avc:
 	smp_mb();
-	reset_avc_cache();
+	reset_avc_cache(ksu_next_policy_seqno());
+#endif
+
 #ifdef CONFIG_KSU_SUSFS
     // Allow umount in zygote process without installing zygisk
     //ksu_allow(db, "zygote", "labeledfs", "filesystem", "unmount");
@@ -256,7 +265,6 @@ out_reset_avc:
     susfs_set_ksu_sid();
     susfs_set_zygote_sid();
 #endif // #ifdef CONFIG_KSU_SUSFS
-#endif
 }
 
 #define KSU_SEPOLICY_MAX_BATCH_SIZE (8U * 1024U * 1024U)
@@ -582,11 +590,11 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
 
 	mutex_lock(&selinux_state.policy_mutex);
 
-	old_pol = selinux_state.policy;
-	pol = ksu_dup_sepolicy(rcu_dereference_protected(
-		old_pol, lockdep_is_held(&selinux_state.policy_mutex)));
-	if (!pol) {
-		ret = -ENOMEM;
+	old_pol = rcu_dereference_protected(selinux_state.policy,
+					    lockdep_is_held(&selinux_state.policy_mutex));
+	pol = old_pol ? ksu_dup_sepolicy(old_pol) : ERR_PTR(-ENOENT);
+	if (IS_ERR(pol)) {
+		ret = PTR_ERR(pol);
 		goto out_unlock;
 	}
 	db = &pol->policydb;
@@ -634,11 +642,7 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
 		cmd_index++;
 	}
 
-	rcu_assign_pointer(selinux_state.policy, pol);
-	synchronize_rcu();
-	ksu_destroy_sepolicy(old_pol);
-
-	reset_avc_cache();
+	ksu_commit_policy(pol, old_pol, "handle_sepolicy");
 	ret = success_cmd_count;
 	goto out_unlock;
 

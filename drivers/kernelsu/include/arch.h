@@ -18,6 +18,11 @@
 #define __PT_SP_REG sp
 #define __PT_IP_REG pc
 
+/* 7.3 syscall wrappers take the first argument from orig_x0, not regs[0]. */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+#define __PT_SYSCALL_PARM1_REG orig_x0
+#endif
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 16, 0)
 #define REBOOT_SYMBOL "__arm64_sys_reboot"
 #define SYS_READ_SYMBOL "__arm64_sys_read"
@@ -77,7 +82,12 @@
 #define __PT_REGS_CAST(x) (x)
 #endif
 
+#ifndef __PT_SYSCALL_PARM1_REG
+#define __PT_SYSCALL_PARM1_REG __PT_PARM1_REG
+#endif
+
 #define PT_REGS_PARM1(x) (__PT_REGS_CAST(x)->__PT_PARM1_REG)
+#define PT_REGS_SYSCALL_PARM1(x) (__PT_REGS_CAST(x)->__PT_SYSCALL_PARM1_REG)
 #define PT_REGS_PARM2(x) (__PT_REGS_CAST(x)->__PT_PARM2_REG)
 #define PT_REGS_PARM3(x) (__PT_REGS_CAST(x)->__PT_PARM3_REG)
 #define PT_REGS_SYSCALL_PARM4(x) (__PT_REGS_CAST(x)->__PT_SYSCALL_PARM4_REG)

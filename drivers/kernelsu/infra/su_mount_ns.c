@@ -53,7 +53,7 @@ static long ksu_sys_setns(int fd, int flags)
     struct pt_regs regs;
     memset(&regs, 0, sizeof(regs));
 
-    PT_REGS_PARM1(&regs) = fd;
+    PT_REGS_SYSCALL_PARM1(&regs) = fd;
     PT_REGS_PARM2(&regs) = flags;
 
 #if defined(__aarch64__)

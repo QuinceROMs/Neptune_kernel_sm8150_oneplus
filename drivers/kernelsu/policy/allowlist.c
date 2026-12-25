@@ -456,6 +456,22 @@ bool ksu_get_allow_list(int *array, u16 length, u16 *out_length, u16 *out_total,
 
 static struct work_struct ksu_save_allow_list_work;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+static void allowlist_discard_partial_file(const char *path_str)
+{
+	struct path parent;
+	struct dentry *dentry = start_removing_path(path_str, &parent);
+
+	if (IS_ERR(dentry))
+		return;
+
+	if (!d_is_dir(dentry))
+		vfs_unlink(mnt_idmap(parent.mnt), d_inode(parent.dentry),
+			   dentry, NULL);
+
+	end_removing_path(&parent, dentry);
+}
+#else
 static void allowlist_discard_partial_file(const char *path_str)
 {
 	struct path path;
@@ -474,6 +490,7 @@ static void allowlist_discard_partial_file(const char *path_str)
 
 	path_put(&path);
 }
+#endif
 
 static void do_persistent_allow_list(struct work_struct *work)
 {
