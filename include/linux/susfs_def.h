@@ -4,6 +4,9 @@
 #include <linux/bits.h>
 #include <linux/bitops.h>
 #include <linux/cred.h>
+#include <linux/fs.h>
+#include <linux/jump_label.h>
+#include <linux/srcu.h>
 
 /********/
 /* ENUM */
@@ -51,19 +54,19 @@
 #define SUSFS_UID_FILTER_UID_NUM (SUSFS_UID_FILTER_MAX_UID - SUSFS_UID_FILTER_MIN_UID + 1)
 #define SUSFS_UID_FILTER_BITMAP_LEN BITS_TO_LONGS(SUSFS_UID_FILTER_UID_NUM)
 
+#define SUSFS_FAKE_NAME "..5.u.S" /* looked up instead of a sus path, no file may have this name */
+
 #define TRY_UMOUNT_DEFAULT 0 /* used by susfs_try_umount() */
 #define TRY_UMOUNT_DETACH 1 /* used by susfs_try_umount() */
 
 #define DEFAULT_KSU_MNT_ID 2000000000 /* used for mounts created or single cloned by ksu process */
-#define DEFAULT_SUS_MNT_ID_FOR_KSU_PROC_UNSHARE 1000000 /* used by vfsmount->susfs_mnt_id_backup */
+#define DEFAULT_KSU_MNT_ID_UNIQUE (1ULL << 62) /* mnt_id_unique of the sus mounts, leaves no gap in the regular ones */
 #define DEFAULT_KSU_MNT_GROUP_ID 200000 /* used by mount->mnt_group_id */
-#define VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT 0x80000000 /* used for mounts that are unshared by ksu process */
 
 /*
- * mount->mnt.susfs_mnt_id_backup => storing original mount's mnt_id
- * inode->i_state => A 'unsigned long' type storing flag 'AS_FLAGS_', bit 1 to 31 is not usable since 6.12
+ * inode->i_data.flags => A 'unsigned long' type storing flag 'AS_FLAGS_', bit 1 to 31 is not usable since 6.12
  * nd->state => storing flag 'ND_STATE_'
- * nd->flags => storing flag 'ND_FLAGS_'
+ * lookup flags => storing flag 'ND_FLAGS_', the bit has to be unused by 'LOOKUP_' in linux/namei.h
  * task_struct->thread_info.flags => storing flag 'TIF_'
  */
  // thread_info->flags is unsigned long :D
@@ -87,11 +90,7 @@
 #define ND_STATE_LOOKUP_LAST 32
 #define ND_STATE_OPEN_LAST 64
 #define ND_STATE_LAST_SDCARD_SUS_PATH 128
-#define ND_FLAGS_LOOKUP_LAST		0x2000000
-
-/* - statx request_mask => storing flag 'STATX_' (used internally by susfs, cleared before reaching userspace) */
-#define STATX_SUS_KSTAT 0x10000000U
-#define STATX_SUS_KSTAT_FUSE 0x20000000U
+#define ND_FLAGS_LOOKUP_LAST BIT(29)
 
 #define MAGIC_MOUNT_WORKDIR "/debug_ramdisk/workdir"
 #define DEFAULT_KSU_MNT_MINOR_DEV (1 << 12) /* should be way enough, here minor(dev) begins with 4097 */
@@ -118,17 +117,76 @@ static inline bool susfs_is_current_proc_umounted_app(void) {
 }
 
 #define SUSFS_IS_INODE_SUS_MAP(inode) \
-		inode && \
-		unlikely(test_bit(AS_FLAGS_SUS_MAP, &inode->i_state)) && \
-		susfs_is_current_proc_umounted_app()
+		((inode) && \
+		unlikely(test_bit(AS_FLAGS_SUS_MAP, &(inode)->i_data.flags)) && \
+		susfs_is_current_proc_umounted_app())
+
+#define SUSFS_IS_VMA_SUS_MAP(vma) \
+		((vma)->vm_file && \
+		SUSFS_IS_INODE_SUS_MAP(file_user_inode((vma)->vm_file)))
 
 #define SUSFS_IS_INODE_OPEN_REDIRECT_WITHOUT_UID_CHECK(inode) \
-		inode && \
-		unlikely(test_bit(AS_FLAGS_OPEN_REDIRECT, &inode->i_state))
+		((inode) && \
+		unlikely(test_bit(AS_FLAGS_OPEN_REDIRECT, &(inode)->i_data.flags)))
 
 #define SUSFS_IS_INODE_OPEN_REDIRECT(inode) \
-		inode && \
-		unlikely(test_bit(AS_FLAGS_OPEN_REDIRECT, &inode->i_state)) && \
-		susfs_is_current_proc_umounted_app()
+		(SUSFS_IS_INODE_OPEN_REDIRECT_WITHOUT_UID_CHECK(inode) && \
+		susfs_is_current_proc_umounted_app())
+
+/*********/
+/* HOOKS */
+/*********/
+struct kstatfs;
+struct seq_file;
+struct new_utsname;
+
+bool susfs_is_current_ksu_domain(void);
+extern u32 susfs_ksu_sid;
+extern bool susfs_is_avc_log_spoofing_enabled;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+bool susfs_is_inode_sus_path(struct inode *inode);
+bool susfs_is_dentry_sus_path(struct dentry *dentry);
+bool susfs_is_ino_sus_path(struct super_block *sb, u64 ino);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+DECLARE_STATIC_KEY_FALSE(susfs_is_hide_sus_mnts_for_non_su_procs_enabled);
+bool susfs_is_ksu_mounting(void);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
+void susfs_generic_fillattr_spoofer(struct inode *inode, struct kstat *stat);
+void susfs_show_map_vma_spoofer(const struct inode *inode, dev_t *out_dev, u64 *out_ino);
+int susfs_sus_kstat_spoof_vfs_statfs(struct inode *inode, struct kstatfs *buf);
+int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf);
+int calculate_f_flags_wrapper(struct vfsmount *mnt);
+void susfs_sus_kstat_spoof_inotify_fdinfo(u64 *out_target_ino, dev_t *out_target_dev);
+void susfs_sus_kstat_spoof_proc_fd_seq_show(struct inode *inode, int *out_mnt_id, u64 *out_ino);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
+void susfs_spoof_uname(struct new_utsname *tmp);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+int susfs_spoof_cmdline_or_bootconfig(struct seq_file *m);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+struct filename *susfs_open_redirect_spoof_do_sys_openat(struct inode *inode);
+int susfs_open_redirect_spoof_vfs_readlink(struct inode *inode, char __user *buffer, int buflen);
+int susfs_open_redirect_get_name(const struct inode *inode, char *buf, size_t size);
+void susfs_open_redirect_spoof_show_map_vma(const struct inode *inode, dev_t *out_dev, u64 *out_ino);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MEMFD
+int susfs_sus_memfd(const char *memfd_name);
+#endif
+
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+bool susfs_is_priority_uid_filtered(kuid_t uid);
+#endif
 
 #endif // #ifndef KSU_SUSFS_DEF_H
