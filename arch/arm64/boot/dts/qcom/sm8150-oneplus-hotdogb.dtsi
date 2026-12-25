@@ -79,15 +79,10 @@
 };
 
 &touchscreen {
-	compatible = "syna,rmi4-s3706a", "syna,rmi4-i2c";
 	reset-gpios = <&tlmm 80 GPIO_ACTIVE_LOW>;
 	firmware-name = "tp/18865/FW_S3706_SAMSUNG_FAE.img";
 	oneplus,alternate-firmware-name = "tp/18865/FW_S3706_SAMSUNG_NEW_FAE.img";
-
-	rmi4-f12@12 {
-		syna,clip-y-high = <2399>;
-		touchscreen-size-y = <2400>;
-	};
+	touchscreen-size-y = <2400>;
 };
 
 &guacamole_panel {
