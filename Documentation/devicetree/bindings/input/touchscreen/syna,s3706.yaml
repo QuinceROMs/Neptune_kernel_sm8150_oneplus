@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/touchscreen/syna,s3706.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Synaptics S3706 touchscreen controller of the OnePlus 7 and 7T
+
+maintainers:
+  - Quince <quinceroms@gmail.com>
+
+allOf:
+  - $ref: touchscreen.yaml#
+
+properties:
+  compatible:
+    const: syna,s3706
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+
+  firmware-name:
+    maxItems: 1
+    description: Firmware image that the controller flash should hold.
+
+  oneplus,alternate-firmware-name:
+    $ref: /schemas/types.yaml#/definitions/string
+    description: Firmware image for the x_talk and tx panel variants.
+
+  vdd-supply: true
+  vio-supply: true
+  wakeup-source: true
+
+  oneplus,fingerprint:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Optical fingerprint sensor served by the touch-hold detector.
+
+unevaluatedProperties: false
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - reset-gpios
+  - vdd-supply
+  - vio-supply
+  - touchscreen-size-x
+  - touchscreen-size-y
+  - panel
+  - oneplus,fingerprint
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@20 {
+            compatible = "syna,s3706";
+            reg = <0x20>;
+            interrupts-extended = <&tlmm 122 IRQ_TYPE_LEVEL_LOW>;
+            reset-gpios = <&tlmm 54 GPIO_ACTIVE_LOW>;
+            vdd-supply = <&vreg_l17a_3p0>;
+            vio-supply = <&touch_vdd>;
+            firmware-name = "tp/18857/FW_S3706_SAMSUNG_FAE.img";
+            touchscreen-size-x = <1080>;
+            touchscreen-size-y = <2340>;
+            panel = <&panel>;
+            oneplus,fingerprint = <&fingerprint>;
+            wakeup-source;
+        };
+    };
