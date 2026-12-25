@@ -20459,9 +20459,10 @@ F:	drivers/usb/gadget/function/f_diag.c
 F:	include/linux/usb/usbdiag.h
 
 ONEPLUS 7 TOUCH CONTROLLER
-M:	0wnerDied <l7z@0b1t.tech>
+M:	Quince <quinceroms@gmail.com>
 S:	Maintained
-F:	drivers/input/rmi4/rmi_s3706.c
+F:	Documentation/devicetree/bindings/input/touchscreen/syna,s3706.yaml
+F:	drivers/input/touchscreen/synaptics_s3706*
 
 ONEPLUS BOOT MODE
 M:	0wnerDied <l7z@0b1t.tech>

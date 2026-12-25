@@ -1311,6 +1311,20 @@ config TOUCHSCREEN_SX8654
 	  To compile this driver as a module, choose M here: the
 	  module will be called sx8654.
 
+config TOUCHSCREEN_SYNAPTICS_S3706
+	tristate "Synaptics S3706 touchscreen of the OnePlus 7 and 7T"
+	depends on I2C && INPUT_GOODIX_GF9508
+	depends on DRM_PANEL_SAMSUNG_ONEPLUS_DSC || !DRM_PANEL_SAMSUNG_ONEPLUS_DSC
+	select FW_LOADER
+	help
+	  Say Y here to support the touchscreen of the OnePlus 7 and 7T with
+	  its gestures, fingerprint hold and proximity detection.
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called synaptics_s3706.
+
 config TOUCHSCREEN_TPS6507X
 	tristate "TPS6507x based touchscreens"
 	depends on I2C
