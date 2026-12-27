@@ -1531,6 +1531,18 @@ static void venc_vb2_buf_queue(struct vb2_buffer *vb)
 	mutex_unlock(&inst->lock);
 }
 
+static void venc_stop_streaming(struct vb2_queue *q)
+{
+	struct venus_inst *inst = vb2_get_drv_priv(q);
+	int ret;
+
+	/* An idle core is asleep and would not answer the stop command. */
+	ret = venc_pm_get(inst);
+	venus_helper_vb2_stop_streaming(q);
+	if (!ret)
+		venc_pm_put(inst, true);
+}
+
 static const struct vb2_ops venc_vb2_ops = {
 	.queue_setup = venc_queue_setup,
 	.buf_init = venc_buf_init,
@@ -1538,7 +1550,7 @@ static const struct vb2_ops venc_vb2_ops = {
 	.buf_prepare = venus_helper_vb2_buf_prepare,
 	.buf_finish = venus_helper_vb2_buf_finish,
 	.start_streaming = venc_start_streaming,
-	.stop_streaming = venus_helper_vb2_stop_streaming,
+	.stop_streaming = venc_stop_streaming,
 	.buf_queue = venc_vb2_buf_queue,
 };
 
