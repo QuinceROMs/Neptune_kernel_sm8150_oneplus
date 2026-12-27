@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_wakeup.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
@@ -272,6 +273,11 @@ static irqreturn_t pmic_typec_port_isr(int irq, void *dev_id)
 
 done:
 	spin_unlock_irqrestore(&pmic_typec_port->lock, flags);
+
+	/* The timers of the attach and the first contract stop in suspend. */
+	if (vbus_change || cc_change)
+		pm_wakeup_event(pmic_typec_port->dev, PD_T_CC_DEBOUNCE +
+				PD_T_SINK_WAIT_CAP + PD_T_PS_TRANSITION);
 
 	if (vbus_change)
 		tcpm_vbus_change(pmic_typec_port->tcpm_port);
@@ -749,6 +755,7 @@ int qcom_pmic_typec_port_set_wake(struct pmic_typec *tcpm, bool enable)
 		struct pmic_typec_port_irq_data *irq = &port->irq_data[i];
 
 		if (irq->virq != PMIC_TYPEC_CC_STATE_IRQ &&
+		    irq->virq != PMIC_TYPEC_VBUS_IRQ &&
 		    irq->virq != PMIC_TYPEC_ATTACH_DETACH_IRQ)
 			continue;
 		if (irq->wake_armed)
