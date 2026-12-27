@@ -5058,8 +5058,11 @@ static int oplus_apply_dimlayer_hbm(u32 val)
 				    READ_ONCE(ctx->aod_requested_mode) == 2;
 
 			req = doze ? MSM_DPU_FINGERPRINT_DIM_DOZE : MSM_DPU_FINGERPRINT_DIM;
-			WRITE_ONCE(ctx->fp_dim_saved, !doze);
+			/* The HAL asks once per authentication, not on every wake. */
+			WRITE_ONCE(ctx->fp_dim_saved, true);
 			ret = msm_dpu_set_fingerprint_request(connector, req, true);
+			if (ret == -EPIPE)
+				ret = 0;
 		} else {
 			WRITE_ONCE(ctx->fp_dim_saved, false);
 			ret = msm_dpu_set_fingerprint_request(connector, MSM_DPU_FINGERPRINT_DIM,
