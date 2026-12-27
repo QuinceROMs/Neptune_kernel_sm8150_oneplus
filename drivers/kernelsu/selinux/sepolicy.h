@@ -33,11 +33,11 @@ bool ksu_dontaudit(struct policydb *db, const char *src, const char *tgt,
 
 // Extended permissions access vector rules
 bool ksu_allowxperm(struct policydb *db, const char *src, const char *tgt,
-            const char *cls, const char *range);
+            const char *cls, const char *op, const char *range);
 bool ksu_auditallowxperm(struct policydb *db, const char *src, const char *tgt,
-             const char *cls, const char *range);
+             const char *cls, const char *op, const char *range);
 bool ksu_dontauditxperm(struct policydb *db, const char *src, const char *tgt,
-            const char *cls, const char *range);
+            const char *cls, const char *op, const char *range);
 
 // Type rules
 bool ksu_type_transition(struct policydb *db, const char *src, const char *tgt,

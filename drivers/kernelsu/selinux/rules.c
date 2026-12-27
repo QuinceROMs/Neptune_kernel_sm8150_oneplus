@@ -133,10 +133,10 @@ static int apply_kernelsu_rules_fn(void *ptr)
 
     // allow us do any ioctl
     if (db->policyvers >= POLICYDB_VERSION_XPERMS_IOCTL) {
-        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "blk_file", ALL);
-        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "fifo_file", ALL);
-        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "chr_file", ALL);
-        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "file", ALL);
+        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "blk_file", "ioctl", ALL);
+        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "fifo_file", "ioctl", ALL);
+        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "chr_file", "ioctl", ALL);
+        ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, "file", "ioctl", ALL);
     }
 
     // our ksud triggered by init
@@ -414,13 +414,16 @@ static int apply_one_sepolicy_cmd(struct policydb *db,
         }
 
         if (header->subcmd == KSU_SEPOLICY_SUBCMD_XPERM_ALLOW) {
-            success = ksu_allowxperm(db, args[0], args[1], args[2], args[4]);
+            success = ksu_allowxperm(db, args[0], args[1], args[2], args[3],
+                                     args[4]);
         } else if (header->subcmd == KSU_SEPOLICY_SUBCMD_XPERM_AUDITALLOW) {
             success =
-                ksu_auditallowxperm(db, args[0], args[1], args[2], args[4]);
+                ksu_auditallowxperm(db, args[0], args[1], args[2], args[3],
+                                    args[4]);
         } else if (header->subcmd == KSU_SEPOLICY_SUBCMD_XPERM_DONTAUDIT) {
             success =
-                ksu_dontauditxperm(db, args[0], args[1], args[2], args[4]);
+                ksu_dontauditxperm(db, args[0], args[1], args[2], args[3],
+                                   args[4]);
         } else {
             pr_err("sepol: unknown subcmd: %d\n", header->subcmd);
         }

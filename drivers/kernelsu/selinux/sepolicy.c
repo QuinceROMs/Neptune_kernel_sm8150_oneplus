@@ -7,6 +7,7 @@
 #include <linux/gfp.h>
 #include <linux/printk.h>
 #include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/sizes.h>
 #include <linux/vmalloc.h>
 #include <linux/version.h>
@@ -52,10 +53,10 @@ static bool add_rule_raw(struct policydb *db, struct type_datum *src,
 static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
                                struct type_datum *tgt, struct class_datum *cls,
                                uint16_t low, uint16_t high, int effect,
-                               bool invert);
+                               bool invert, bool nlmsg);
 static bool add_xperm_rule(struct policydb *db, const char *s, const char *t,
                            const char *c, const char *range, int effect,
-                           bool invert);
+                           bool invert, bool nlmsg);
 
 static bool add_type_rule(struct policydb *db, const char *s, const char *t,
                           const char *c, const char *d, int effect);
@@ -389,7 +390,7 @@ static bool add_rule_raw(struct policydb *db, struct type_datum *src,
 static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
                                struct type_datum *tgt, struct class_datum *cls,
                                uint16_t low, uint16_t high, int effect,
-                               bool invert)
+                               bool invert, bool nlmsg)
 {
     if (src == NULL) {
         struct hashtab_node *node;
@@ -398,7 +399,7 @@ static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
             struct type_datum *type = (struct type_datum *)(node->datum);
             if (type->attribute) {
                 add_xperm_rule_raw(db, type, tgt, cls, low, high, effect,
-                                   invert);
+                                   invert, nlmsg);
             }
         };
     } else if (tgt == NULL) {
@@ -408,7 +409,7 @@ static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
             struct type_datum *type = (struct type_datum *)(node->datum);
             if (type->attribute) {
                 add_xperm_rule_raw(db, src, type, cls, low, high, effect,
-                                   invert);
+                                   invert, nlmsg);
             }
         };
     } else if (cls == NULL) {
@@ -417,7 +418,7 @@ static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
         {
             add_xperm_rule_raw(db, src, tgt,
                                (struct class_datum *)(node->datum), low, high,
-                               effect, invert);
+                               effect, invert, nlmsg);
         };
     } else {
         struct avtab_key key;
@@ -431,7 +432,20 @@ static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
         struct avtab_extended_perms xperms;
 
         memset(&xperms, 0, sizeof(xperms));
-        if (ioctl_driver(low) != ioctl_driver(high)) {
+        if (nlmsg) {
+            /*
+             * Netlink message types use the same driver/function split as
+             * ioctl numbers, but the kernel only accepts them in
+             * AVTAB_XPERMS_NLMSG entries, one per driver.
+             */
+            if (ioctl_driver(low) != ioctl_driver(high)) {
+                pr_warn("nlmsg xperm range %#x-%#x spans several drivers\n",
+                        low, high);
+                return;
+            }
+            xperms.specified = AVTAB_XPERMS_NLMSG;
+            xperms.driver = ioctl_driver(low);
+        } else if (ioctl_driver(low) != ioctl_driver(high)) {
             xperms.specified = AVTAB_XPERMS_IOCTLDRIVER;
             xperms.driver = 0;
         } else {
@@ -470,7 +484,7 @@ static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src,
 
 static bool add_xperm_rule(struct policydb *db, const char *s, const char *t,
                            const char *c, const char *range, int effect,
-                           bool invert)
+                           bool invert, bool nlmsg)
 {
     struct type_datum *src = NULL, *tgt = NULL;
     struct class_datum *cls = NULL;
@@ -519,7 +533,7 @@ static bool add_xperm_rule(struct policydb *db, const char *s, const char *t,
         }
     }
 
-    add_xperm_rule_raw(db, src, tgt, cls, low, high, effect, invert);
+    add_xperm_rule_raw(db, src, tgt, cls, low, high, effect, invert, nlmsg);
     return true;
 }
 
@@ -1160,25 +1174,30 @@ bool ksu_dontaudit(struct policydb *db, const char *src, const char *tgt,
 }
 
 // Extended permissions access vector rules
+static bool is_nlmsg_op(const char *op)
+{
+    return op && strcmp(op, "nlmsg") == 0;
+}
+
 bool ksu_allowxperm(struct policydb *db, const char *src, const char *tgt,
-                    const char *cls, const char *range)
+                    const char *cls, const char *op, const char *range)
 {
     return add_xperm_rule(db, src, tgt, cls, range, AVTAB_XPERMS_ALLOWED,
-                          false);
+                          false, is_nlmsg_op(op));
 }
 
 bool ksu_auditallowxperm(struct policydb *db, const char *src, const char *tgt,
-                         const char *cls, const char *range)
+                         const char *cls, const char *op, const char *range)
 {
     return add_xperm_rule(db, src, tgt, cls, range, AVTAB_XPERMS_AUDITALLOW,
-                          false);
+                          false, is_nlmsg_op(op));
 }
 
 bool ksu_dontauditxperm(struct policydb *db, const char *src, const char *tgt,
-                        const char *cls, const char *range)
+                        const char *cls, const char *op, const char *range)
 {
     return add_xperm_rule(db, src, tgt, cls, range, AVTAB_XPERMS_DONTAUDIT,
-                          false);
+                          false, is_nlmsg_op(op));
 }
 
 // Type rules
