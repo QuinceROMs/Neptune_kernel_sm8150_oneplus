@@ -232,6 +232,10 @@ static void qcom_pmic_typec_port_cc_debounce(struct work_struct *work)
 	pmic_typec_port->debouncing_cc = false;
 	spin_unlock_irqrestore(&pmic_typec_port->lock, flags);
 
+	/* CC interrupts and reads are dropped while debouncing. */
+	if (pmic_typec_port->tcpm_port)
+		tcpm_cc_change(pmic_typec_port->tcpm_port);
+
 	dev_dbg(pmic_typec_port->dev, "Debounce cc complete\n");
 }
 
@@ -467,8 +471,8 @@ done:
 static void qcom_pmic_set_cc_debounce(struct pmic_typec_port *pmic_typec_port)
 {
 	pmic_typec_port->debouncing_cc = true;
-	schedule_delayed_work(&pmic_typec_port->cc_debounce_dwork,
-			      msecs_to_jiffies(2));
+	mod_delayed_work(system_percpu_wq, &pmic_typec_port->cc_debounce_dwork,
+			 msecs_to_jiffies(2));
 }
 
 static int qcom_pmic_typec_port_set_cc(struct tcpc_dev *tcpc,
