@@ -2308,6 +2308,24 @@ static const struct snd_soc_dapm_widget q6asm_dapm_widgets[] = {
 	SND_SOC_DAPM_AIF_OUT("MM_UL17", "MultiMedia17 Capture", 0, SND_SOC_NOPM, 0, 0),
 };
 
+static int q6asm_dai_ioctl(struct snd_soc_component *component,
+			   struct snd_pcm_substream *substream,
+			   unsigned int cmd, void *arg)
+{
+	struct q6asm_dai_rtd *prtd = substream->runtime->private_data;
+	struct q6asm_noirq *noirq = prtd->noirq;
+
+	/* The DSP keeps cycling through the ring, so do not let it repeat old samples. */
+	if (IS_ENABLED(CONFIG_SND_SOC_QDSP6_NOIRQ_PCM) && noirq &&
+	    cmd == SNDRV_PCM_IOCTL1_RESET) {
+		guard(mutex)(&noirq->lock);
+		if (noirq->ring.dmabuf)
+			memset(noirq->ring.map.vaddr, 0, noirq->cfg.ring_bytes);
+	}
+
+	return snd_pcm_lib_ioctl(substream, cmd, arg);
+}
+
 static const struct snd_soc_component_driver q6asm_fe_dai_component = {
 	.name			= DRV_NAME,
 	.open			= q6asm_dai_open,
@@ -2318,6 +2336,7 @@ static const struct snd_soc_component_driver q6asm_fe_dai_component = {
 	.trigger		= q6asm_dai_trigger,
 	.ack			= q6asm_dai_ack,
 	.pointer		= q6asm_dai_pointer,
+	.ioctl			= q6asm_dai_ioctl,
 	.mmap			= IS_ENABLED(CONFIG_SND_SOC_QDSP6_NOIRQ_PCM) ?
 				  q6asm_dai_mmap : NULL,
 	.pcm_new		= q6asm_dai_pcm_new,
