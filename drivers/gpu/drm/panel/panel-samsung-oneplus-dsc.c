@@ -627,6 +627,42 @@ static int samsung_oneplus_dsc_set_seed(struct samsung_oneplus_dsc *ctx,
 						    seed->offset_wait_ms);
 }
 
+/* Color matrices of the OnePlus 7 panel, with the B1 command. */
+static const u8 s6e3fc2x01_seed_calibrated[] = {
+	0xb1, 0xce, 0x01, 0x02, 0x1d, 0xe3, 0x00, 0x07, 0x0d, 0xe9, 0x28,
+	0xfd, 0xf0, 0xd3, 0x0a, 0xe2, 0xea, 0xea, 0x01, 0xff, 0xff, 0xf2,
+};
+
+static const u8 s6e3fc2x01_seed_native[] = {
+	0xb1, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00,
+	0xff, 0xff, 0xff, 0x00, 0xff, 0xff, 0xff, 0x00, 0xff, 0xff, 0xff,
+};
+
+/* Only profiles 0 and 1 are calibrated, the others show the panel gamut. */
+static int s6e3fc2x01_send_seed(struct samsung_oneplus_dsc *ctx, u32 seed)
+{
+	static const u8 lock[] = { 0xf0, 0xa5, 0xa5 };
+	const struct samsung_oneplus_dsc_cmd commands[] = {
+		DSC_DCS_LONG(0, 0x81, 0x90),
+		DSC_DCS_LONG(0, 0xf0, 0x5a, 0x5a),
+		DSC_DCS_LONG(0, 0xb0, 0x02),
+		{ MIPI_DSI_DCS_LONG_WRITE, 0, sizeof(s6e3fc2x01_seed_calibrated),
+		  seed <= 1 ? s6e3fc2x01_seed_calibrated : s6e3fc2x01_seed_native },
+		DSC_DCS_LONG(0, 0xb1, 0x00, 0x00),
+		{ MIPI_DSI_DCS_LONG_WRITE, 0, sizeof(lock), lock },
+	};
+	int ret;
+
+	lockdep_assert_held(&ctx->io_lock);
+
+	ret = samsung_oneplus_dsc_send_cmd_set_mode(ctx, commands, ARRAY_SIZE(commands),
+						    MIPI_DSI_MSG_USE_LPM, false);
+	if (ret)
+		samsung_oneplus_dsc_write(ctx->dsi, MIPI_DSI_DCS_LONG_WRITE,
+					  MIPI_DSI_MSG_USE_LPM, lock, sizeof(lock));
+	return ret;
+}
+
 static ssize_t seed_show(struct device *dev, struct device_attribute *attr,
 			 char *buf)
 {
@@ -3940,6 +3976,8 @@ static void samsung_oneplus_dsc_adopt_boot_supplies(struct samsung_oneplus_dsc *
 	}
 }
 
+static u32 oplus_display_seed(void);
+
 static int samsung_oneplus_dsc_prepare_locked(struct samsung_oneplus_dsc *ctx)
 {
 	struct device *dev = &ctx->dsi->dev;
@@ -3967,8 +4005,13 @@ static int samsung_oneplus_dsc_prepare_locked(struct samsung_oneplus_dsc *ctx)
 	ret = samsung_oneplus_dsc_start(ctx);
 	if (ret)
 		goto disable_supplies;
-	if (ctx->s6e3fc2x01)
+	if (ctx->s6e3fc2x01) {
+		/* The power on sequence leaves the panel in its own gamut. */
+		ret = s6e3fc2x01_send_seed(ctx, oplus_display_seed());
+		if (ret)
+			dev_warn(dev, "Failed to restore color profile: %d\n", ret);
 		goto panel_ready;
+	}
 
 	/* Reset restores the native 90 Hz OTP table. */
 	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_GAMMA) && new_ctrl == 0x20 &&
@@ -4632,6 +4675,11 @@ static struct {
 	.panel_vol = { 1800000, 1800000, 3000000, 3000000 },
 };
 
+static u32 oplus_display_seed(void)
+{
+	return READ_ONCE(oplus_state.seed);
+}
+
 static int oplus_fp_x;
 static int oplus_fp_y;
 static int oplus_fp_touch_state;
@@ -4698,12 +4746,14 @@ static int oplus_apply_seed(u32 val)
 	int ret = 0;
 
 	guard(mutex)(&oplus_display_lock);
-	oplus_state.seed = val;
+	WRITE_ONCE(oplus_state.seed, val);
 	ctx = oplus_active_ctx;
 	if (!ctx)
 		return 0;
-	if (ctx->s6e3fc2x01)
-		return -EOPNOTSUPP;
+	if (ctx->s6e3fc2x01) {
+		guard(mutex)(&ctx->io_lock);
+		return ctx->prepared ? s6e3fc2x01_send_seed(ctx, val) : 0;
+	}
 
 	switch (val) {
 	case 0:
