@@ -1330,8 +1330,12 @@ static bool smb5_host_detected(struct smb_chip *chip)
 	if (smb_read_apsd_result(chip, &apsd))
 		return false;
 
-	/* A charger whose data pins mate after VBUS is first detected as an SDP. */
-	if (apsd == SDP_CHARGER_BIT && chip->apsd_reruns < SMB5_APSD_SDP_RERUNS &&
+	/*
+	 * A charger whose data pins mate after VBUS is first detected as an SDP,
+	 * and a host as a floating charger.
+	 */
+	if ((apsd == SDP_CHARGER_BIT || apsd == FLOAT_CHARGER_BIT) &&
+	    chip->apsd_reruns < SMB5_APSD_SDP_RERUNS &&
 	    chip->pd_icl.state == SMB5_PD_ICL_IDLE) {
 		chip->apsd_reruns++;
 		regmap_set_bits(chip->regmap, chip->base + CMD_APSD, APSD_RERUN_BIT);
