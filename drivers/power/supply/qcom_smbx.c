@@ -429,7 +429,6 @@
 #define SMB5_RP1P5_ICL_UA				1500000
 #define SMB5_RP3P0_ICL_UA				3000000
 #define SMB5_DASH_ICL_UA				1200000
-#define SMB5_USBIN_MIN_UV				4300000
 #define SMB5_USBIN_MAX_UV				5700000
 #define SMB5_USBIN_RECOVER_MIN_UV			4400000
 #define SMB5_USBIN_RECOVER_UV				5500000
@@ -2226,10 +2225,6 @@ static int smb5_check_sink_voltage(struct smb_chip *chip, int *measured_uv)
 			return ret;
 		}
 	}
-	/* The Dash adapter lowers VBUS to the battery voltage. */
-	if (!chip->dash_icl.charge_steps &&
-	    ((status & USBIN_UV_RT_STS_BIT) || min(usb_uv, mid_uv) <= SMB5_USBIN_MIN_UV))
-		return -ERANGE;
 	*measured_uv = min(usb_uv, mid_uv);
 	return 0;
 }
