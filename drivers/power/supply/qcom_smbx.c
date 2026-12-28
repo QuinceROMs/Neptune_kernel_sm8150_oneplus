@@ -3403,7 +3403,16 @@ static int smb5_get_battery_status(struct smb_chip *chip, int *val)
 		return 0;
 	}
 
-	if (state == SMB5_PAUSE_CHARGE || state == SMB5_DISABLE_CHARGE) {
+	/* Near full, the charger pauses by itself for a few milliseconds. */
+	if (state == SMB5_PAUSE_CHARGE) {
+		scoped_guard(mutex, &chip->dash_icl.lock)
+			*val = smb5_charge_allowed_locked(chip) ?
+			       POWER_SUPPLY_STATUS_CHARGING :
+			       POWER_SUPPLY_STATUS_NOT_CHARGING;
+		return 0;
+	}
+
+	if (state == SMB5_DISABLE_CHARGE) {
 		*val = POWER_SUPPLY_STATUS_NOT_CHARGING;
 		return 0;
 	}
