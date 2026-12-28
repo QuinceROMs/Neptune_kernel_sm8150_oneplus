@@ -207,6 +207,16 @@ static void dwc3_qcom_legacy_pre_set_role(struct dwc3 *dwc, enum usb_role role)
 	active = role == USB_ROLE_DEVICE;
 	if (!active)
 		dwc3_qcom_set_gadget_wakeup(qcom, false);
+
+	/*
+	 * Nothing wakes a suspended controller when a slow host finally drives
+	 * the bus, so keep it running for as long as the port has a data role.
+	 */
+	if (role != USB_ROLE_NONE && qcom->current_role == USB_ROLE_NONE)
+		pm_runtime_get(dwc->dev);
+	else if (role == USB_ROLE_NONE && qcom->current_role != USB_ROLE_NONE)
+		pm_runtime_put_autosuspend(dwc->dev);
+
 	guard(mutex)(&qcom->lock);
 	qcom->current_role = role;
 	qcom->vbus_active = active;
@@ -1020,7 +1030,6 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	qcom->is_suspended = false;
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
-	pm_runtime_forbid(dev);
 
 	return 0;
 
@@ -1061,7 +1070,6 @@ static void dwc3_qcom_remove(struct platform_device *pdev)
 	reset_control_assert(qcom->resets);
 
 	device_init_wakeup(dev, false);
-	pm_runtime_allow(dev);
 	pm_runtime_disable(dev);
 }
 
@@ -1084,6 +1092,11 @@ static int __maybe_unused dwc3_qcom_pm_resume(struct device *dev)
 {
 	struct dwc3_qcom *qcom = dev_get_drvdata(dev);
 	int ret;
+
+	/* An aborted suspend leaves the power domain off if it was off before. */
+	ret = pm_runtime_resume(dev);
+	if (ret < 0)
+		return ret;
 
 	ret = dwc3_qcom_resume(qcom);
 	if (ret)
