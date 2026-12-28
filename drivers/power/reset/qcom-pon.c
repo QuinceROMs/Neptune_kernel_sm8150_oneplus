@@ -166,16 +166,6 @@ static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
 	return ret;
 }
 
-static bool qcom_pon_is_abnormal_restart(const char *cmd)
-{
-	if (!cmd)
-		return false;
-
-	return strstr(cmd, "failed") || strstr(cmd, "fatal") ||
-	       strstr(cmd, "panic") || strstr(cmd, "rescue") ||
-	       strstr(cmd, "watchdog") || strstr(cmd, "abort");
-}
-
 static int qcom_pon_reboot_notify(struct notifier_block *nb,
 				  unsigned long action, void *data)
 {
@@ -190,18 +180,7 @@ static int qcom_pon_reboot_notify(struct notifier_block *nb,
 	} else if (action == SYS_RESTART) {
 		bool bootloader = cmd && !strcmp(cmd, "bootloader");
 
-		if (qcom_pon_is_abnormal_restart(cmd)) {
-			dev_emerg(pon->dev,
-				  "abnormal restart '%s': warm reset to fastboot\n",
-				  cmd);
-			if (pon->reason_shift != NO_REASON_SHIFT)
-				qcom_pon_reboot_mode_write(&pon->reboot_mode,
-							   pon->bootloader_magic);
-			qcom_early_wdt_set_fastboot_cookie();
-			reboot_mode = REBOOT_WARM;
-			ret = qcom_pon_set_ps_hold_type(pon,
-							PON_POWER_OFF_WARM_RESET);
-		} else if (reboot_mode == REBOOT_WARM || oops_in_progress || bootloader) {
+		if (reboot_mode == REBOOT_WARM || oops_in_progress || bootloader) {
 			/* Use the SCM PS_HOLD path that preserves the PON mode. */
 			if (bootloader && oneplus_sm8150_machine())
 				reboot_mode = REBOOT_WARM;

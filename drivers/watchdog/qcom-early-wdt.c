@@ -213,7 +213,7 @@ static int qcom_early_pon_arm_warm_reset(void)
 }
 
 /* Program PS_HOLD before SMP starts or after panic stops the other CPUs. */
-static void qcom_early_pon_arm_fastboot(void)
+static void qcom_early_pon_arm_reset(bool fastboot)
 {
 	int ret;
 
@@ -223,6 +223,9 @@ static void qcom_early_pon_arm_fastboot(void)
 	ret = qcom_early_pon_arm_warm_reset();
 	if (ret)
 		pr_err("qcom-early-wdt: failed to arm warm reset: %d\n", ret);
+
+	if (!fastboot)
+		return;
 
 	ret = qcom_early_pon_update_bits(PON_SOFT_RB_SPARE, PON_GEN2_REASON_MASK,
 					 PON_GEN2_BOOTLOADER);
@@ -337,7 +340,7 @@ static void __init qcom_early_pon_init(void)
 	}
 
 	ramoops_boot_trace("EARLY_PON apid=%u\n", apid);
-	qcom_early_pon_arm_fastboot();
+	qcom_early_pon_arm_reset(true);
 }
 
 static void qcom_early_smc(unsigned long fid, unsigned long arginfo,
@@ -514,15 +517,20 @@ static void qcom_early_wdt_show_init(void)
 static int qcom_early_wdt_panic_notify(struct notifier_block *nb,
 				       unsigned long action, void *data)
 {
+	bool stalled = atomic_read(&boot_rescue) == BOOT_RESCUE_EXPIRED;
+	bool booting = stalled || atomic_read(&boot_pending);
+
 	ramoops_reset_trace("panic", action);
 	qcom_early_wdt_pet();
 	reboot_mode = REBOOT_WARM;
-	qcom_early_pon_arm_fastboot();
-	qcom_early_wdt_set_fastboot_cookie();
-
-	if (atomic_read(&boot_pending) || atomic_read(&boot_rescue) == BOOT_RESCUE_EXPIRED)
+	qcom_early_pon_arm_reset(booting);
+	if (booting) {
+		qcom_early_wdt_set_fastboot_cookie();
 		qcom_early_wdt_show_init();
-	if (atomic_read(&boot_rescue) == BOOT_RESCUE_EXPIRED)
+	} else {
+		qcom_early_disable_dload_and_sdi();
+	}
+	if (stalled)
 		show_state_filter(TASK_UNINTERRUPTIBLE);
 
 	ramoops_boot_trace("!!! PANIC: %s\n",
