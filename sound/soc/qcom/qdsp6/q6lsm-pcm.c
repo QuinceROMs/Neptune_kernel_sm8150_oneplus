@@ -1305,7 +1305,7 @@ static int q6lsm_pcm_open(struct snd_soc_component *component, struct snd_pcm_su
 
 	snd_soc_set_runtime_hwparams(substream, &q6lsm_hw);
 	ret = snd_pcm_hw_constraint_integer(substream->runtime, SNDRV_PCM_HW_PARAM_PERIODS);
-	if (ret)
+	if (ret < 0)
 		return ret;
 
 	pcm = kzalloc_obj(*pcm);
