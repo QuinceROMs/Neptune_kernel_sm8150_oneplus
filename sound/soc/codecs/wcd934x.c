@@ -2389,23 +2389,57 @@ static int wcd934x_hw_params(struct snd_pcm_substream *substream,
 	return wcd934x_slim_set_hw_params(wcd, &wcd->dai[dai->id], substream->stream);
 }
 
+static int wcd934x_slim_wait_closed(struct wcd934x_codec *wcd,
+				    unsigned long ports)
+{
+	unsigned int reg, val;
+	int port, ret;
+
+	for_each_set_bit(port, &ports, SLIM_DEVICE_MAX_PORTS) {
+		if (port >= WCD934X_RX_START)
+			reg = WCD934X_SLIM_PGD_PORT_INT_RX_SOURCE0 + port - WCD934X_RX_START;
+		else
+			reg = WCD934X_SLIM_PGD_PORT_INT_TX_SOURCE0 + port;
+
+		ret = regmap_read_poll_timeout(wcd->if_regmap, reg, val,
+					       val & WCD934X_SLIM_IRQ_PORT_CLOSED,
+					       USEC_PER_MSEC, USEC_PER_SEC);
+		if (ret) {
+			dev_err(wcd->dev, "SLIMbus port %d did not close: %d\n",
+				port, ret);
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+/*
+ * The DSP executes a disconnect whenever it gets to it. If the port is already
+ * connected to its next channel by then, that one is lost.
+ */
 static int wcd934x_slim_stop(struct wcd934x_codec *wcd,
 			     struct wcd_slim_codec_dai_data *dai_data)
 {
 	struct slim_stream_config *cfg = &dai_data->sconfig;
-	int ret, port_ret;
+	int ret;
 
 	if (!dai_data->stream_enabled)
 		return 0;
 
 	wcd934x_slim_set_port_int(wcd, cfg->port_mask, false);
-	port_ret = wcd934x_slim_disable_ports(wcd, cfg->port_mask,
-					      cfg->direction);
-	ret = slim_stream_disable(dai_data->sruntime);
-	slim_stream_unprepare(dai_data->sruntime);
+	if (cfg->direction == SNDRV_PCM_STREAM_PLAYBACK) {
+		slim_stream_disconnect(dai_data->sruntime);
+		wcd934x_slim_wait_closed(wcd, cfg->port_mask);
+		ret = slim_stream_disable(dai_data->sruntime);
+	} else {
+		ret = slim_stream_disable(dai_data->sruntime);
+		if (ret || wcd934x_slim_wait_closed(wcd, cfg->port_mask))
+			slim_stream_disconnect(dai_data->sruntime);
+	}
 	wcd934x_slim_set_port_int(wcd, cfg->port_mask, false);
 	dai_data->stream_enabled = false;
-	return ret ?: port_ret;
+	return ret;
 }
 
 static int wcd934x_hw_free(struct snd_pcm_substream *substream,
@@ -2479,11 +2513,8 @@ static int wcd934x_trigger(struct snd_pcm_substream *substream, int cmd,
 		wcd934x_slim_set_port_int(wcd, cfg->port_mask, true);
 		dai_data->stream_enabled = true;
 		break;
-	case SNDRV_PCM_TRIGGER_STOP:
-	case SNDRV_PCM_TRIGGER_SUSPEND:
-	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
-		return wcd934x_slim_stop(wcd, dai_data);
 	default:
+		/* The channel stays until hw_free, after the DSP stops its port. */
 		break;
 	}
 
