@@ -121,6 +121,17 @@ static int cam_gdsc_probe(struct platform_device *pdev)
 	return PTR_ERR_OR_ZERO(rdev);
 }
 
+/* The core would cut a running camera off, its state does not survive that. */
+static int cam_gdsc_suspend(struct device *dev)
+{
+	if (!pm_runtime_status_suspended(dev))
+		device_set_awake_path(dev);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(cam_gdsc_pm_ops, cam_gdsc_suspend, NULL);
+
 static const struct of_device_id cam_gdsc_match[] = {
 	{ .compatible = "qcom,spectra-gdsc" },
 	{ }
@@ -131,6 +142,7 @@ static struct platform_driver cam_gdsc_driver = {
 	.driver = {
 		.name = "cam_gdsc",
 		.of_match_table = cam_gdsc_match,
+		.pm = pm_sleep_ptr(&cam_gdsc_pm_ops),
 		.suppress_bind_attrs = true,
 	},
 };

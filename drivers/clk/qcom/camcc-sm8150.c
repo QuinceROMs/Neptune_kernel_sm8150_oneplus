@@ -1890,6 +1890,7 @@ static struct gdsc titan_top_gdsc = {
 	.clk_dis_wait_val = 0xf,
 	.pd = {
 		.name = "titan_top_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.flags = POLL_CFG_GDSCR,
@@ -1902,6 +1903,7 @@ static struct gdsc bps_gdsc = {
 	.clk_dis_wait_val = 0xf,
 	.pd = {
 		.name = "bps_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.parent = &titan_top_gdsc.pd,
@@ -1915,6 +1917,7 @@ static struct gdsc ife_0_gdsc = {
 	.clk_dis_wait_val = 0xf,
 	.pd = {
 		.name = "ife_0_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.parent = &titan_top_gdsc.pd,
@@ -1928,6 +1931,7 @@ static struct gdsc ife_1_gdsc = {
 	.clk_dis_wait_val = 0xf,
 	.pd = {
 		.name = "ife_1_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.parent = &titan_top_gdsc.pd,
@@ -1941,6 +1945,7 @@ static struct gdsc ipe_0_gdsc = {
 	.clk_dis_wait_val = 0xf,
 	.pd = {
 		.name = "ipe_0_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.parent = &titan_top_gdsc.pd,
@@ -1954,6 +1959,7 @@ static struct gdsc ipe_1_gdsc = {
 	.clk_dis_wait_val = 0xf,
 	.pd = {
 		.name = "ipe_1_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.parent = &titan_top_gdsc.pd,
