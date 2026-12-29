@@ -2203,6 +2203,52 @@ static int q6routing_swap_put(struct snd_kcontrol *control,
 	return ret ?: changed;
 }
 
+static int q6routing_app_gain_info(struct snd_kcontrol *control, struct snd_ctl_elem_info *info)
+{
+	info->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	info->count = 4;
+	info->value.integer.min = 0;
+	info->value.integer.max = INT_MAX;
+	return 0;
+}
+
+/* The values are the direction, application type, left gain and right gain. */
+static int q6routing_app_gain_put(struct snd_kcontrol *control,
+				  struct snd_ctl_elem_value *value)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(control);
+	struct msm_routing_data *data = dev_get_drvdata(component->dev);
+	const long *args = value->value.integer.value;
+	int stream_type = args[0] ? SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
+	int i, j, ret = 0;
+
+	if (args[2] < 0 || args[2] > Q6ADM_UNITY_GAIN ||
+	    args[3] < 0 || args[3] > Q6ADM_UNITY_GAIN)
+		return -EINVAL;
+
+	guard(mutex)(&data->lock);
+	for (i = 0; i < Q6ASM_NUM_FRONTENDS; i++) {
+		struct session_data *session = &data->sessions[stream_type][i];
+
+		if (!session->app_configs)
+			continue;
+
+		guard(mutex)(session->app_lock);
+		for (j = 0; j < session->map.num_copps; j++) {
+			int index = q6routing_legacy_port_index(session->map.port_id[j]);
+			int err;
+
+			if (index < 0 || session->app_configs[index].app_type != args[1])
+				continue;
+
+			err = q6adm_set_volume(session->copps[j], (args[2] + args[3]) / 2);
+			if (err)
+				ret = err;
+		}
+	}
+	return ret;
+}
+
 static int q6routing_chmixer_enable_get(struct snd_kcontrol *control,
 					struct snd_ctl_elem_value *value)
 {
@@ -2509,6 +2555,13 @@ static int q6routing_port_mixer_put(struct snd_kcontrol *control,
 static const struct snd_kcontrol_new q6routing_guacamole_controls[] = {
 	SOC_SINGLE_EXT("Swap channel", SND_SOC_NOPM, 0, 1, 0,
 		       q6routing_swap_get, q6routing_swap_put),
+	{
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.name = "App Type Gain",
+		.access = SNDRV_CTL_ELEM_ACCESS_WRITE,
+		.info = q6routing_app_gain_info,
+		.put = q6routing_app_gain_put,
+	},
 	SOC_ENUM_EXT("SLIM7_RX ADM Channels", q6routing_slim7_channels,
 		     q6routing_slim7_channels_get, q6routing_slim7_channels_put),
 	SOC_ENUM_EXT("EC Reference Channels", q6routing_ec_ref_ch_enum,
