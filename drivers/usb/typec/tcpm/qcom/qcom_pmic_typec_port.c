@@ -481,7 +481,7 @@ static int qcom_pmic_typec_port_set_cc(struct tcpc_dev *tcpc,
 	struct pmic_typec *tcpm = tcpc_to_tcpm(tcpc);
 	struct pmic_typec_port *pmic_typec_port = tcpm->pmic_typec_port;
 	struct device *dev = pmic_typec_port->dev;
-	unsigned int mode = 0, currsrc = 0;
+	unsigned int mode = 0, currsrc = 0, attached_mode;
 	unsigned int misc = 0;
 	unsigned long flags;
 	int ret;
@@ -528,10 +528,14 @@ static int qcom_pmic_typec_port_set_cc(struct tcpc_dev *tcpc,
 			goto done;
 	}
 
-	ret = regmap_write(pmic_typec_port->regmap,
-			   pmic_typec_port->base + TYPEC_MODE_CFG_REG, mode);
-	if (ret)
-		goto done;
+	/* A write to the mode restarts the state machine, which detaches. */
+	attached_mode = misc & SNK_SRC_MODE ? EN_SRC_ONLY : EN_SNK_ONLY;
+	if (!(misc & CC_ATTACHED) || mode != attached_mode) {
+		ret = regmap_write(pmic_typec_port->regmap,
+				   pmic_typec_port->base + TYPEC_MODE_CFG_REG, mode);
+		if (ret)
+			goto done;
+	}
 
 	pmic_typec_port->cc = cc;
 	qcom_pmic_set_cc_debounce(pmic_typec_port);
