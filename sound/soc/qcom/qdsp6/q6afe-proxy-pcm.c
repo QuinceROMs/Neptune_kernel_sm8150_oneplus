@@ -166,7 +166,7 @@ static int q6afe_proxy_open(struct snd_soc_component *component,
 	if (ret)
 		return ret;
 	ret = snd_pcm_hw_constraint_integer(substream->runtime, SNDRV_PCM_HW_PARAM_PERIODS);
-	if (ret)
+	if (ret < 0)
 		return ret;
 	hrtimer_setup(&pcm->timer, q6afe_proxy_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	INIT_WORK(&pcm->transfer_work, q6afe_proxy_period);
