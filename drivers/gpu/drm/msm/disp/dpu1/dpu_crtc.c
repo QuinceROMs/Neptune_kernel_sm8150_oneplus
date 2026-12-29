@@ -986,6 +986,19 @@ static u32 _dpu_crtc_scale_ctm_pcc(u64 ctm_val, u16 gain)
 	return drm_color_ctm_s31_32_to_qm_n(sign | mag, 3, 15) & GENMASK(17, 0);
 }
 
+static bool dpu_crtc_fingerprint_dimmed(const struct dpu_crtc_state *cstate)
+{
+	return cstate->fingerprint_request == DPU_FINGERPRINT_DIM_NORMAL ||
+	       cstate->fingerprint_request == DPU_FINGERPRINT_DIM_DOZE;
+}
+
+/* The optical sensor needs the light that a dimming matrix would take away. */
+static bool dpu_crtc_uses_matrix(const struct dpu_crtc_state *cstate)
+{
+	return (cstate->base.ctm || cstate->legacy_color[DPU_SDE_PCC]) &&
+	       !cstate->fingerprint_doze && !dpu_crtc_fingerprint_dimmed(cstate);
+}
+
 static void _dpu_crtc_get_pcc_coeff(struct drm_crtc_state *state,
 				    struct msm_dpu_dc_dimming dc,
 				    struct dpu_hw_pcc_cfg *cfg)
@@ -999,15 +1012,15 @@ static void _dpu_crtc_get_pcc_coeff(struct drm_crtc_state *state,
 
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->extended = !!_dpu_crtc_get_kms(state->crtc)->legacy_color[DPU_SDE_PCC];
-	if (pcc) {
-		dpu_crtc_load_sde_pcc(pcc, dc, cfg);
-		return;
-	}
-
-	if (!state->ctm) {
+	if (!dpu_crtc_uses_matrix(cstate)) {
 		cfg->r.r = r_gain;
 		cfg->g.g = g_gain;
 		cfg->b.b = b_gain;
+		return;
+	}
+
+	if (pcc) {
+		dpu_crtc_load_sde_pcc(pcc, dc, cfg);
 		return;
 	}
 
@@ -1066,7 +1079,7 @@ static void dpu_crtc_program_pcc(struct drm_crtc *crtc,
 	struct dpu_crtc_state *cstate = to_dpu_crtc_state(state);
 	struct dpu_crtc_mixer *mixer = cstate->mixers;
 	struct dpu_hw_pcc_cfg cfg;
-	bool enable_pcc = state->ctm || cstate->legacy_color[DPU_SDE_PCC] || dc.enable;
+	bool enable_pcc = dpu_crtc_uses_matrix(cstate) || dc.enable;
 	int i;
 
 	if (enable_pcc)
@@ -1203,6 +1216,7 @@ static void _dpu_crtc_setup_cp_blocks(struct drm_crtc *crtc,
 	struct msm_dpu_dc_dimming gc_dc = dc_on_gc ?
 		cstate->dc_dimming : (struct msm_dpu_dc_dimming){};
 	bool pcc_changed = cp_changed ||
+			   dpu_crtc_uses_matrix(old) != dpu_crtc_uses_matrix(cstate) ||
 			   !msm_dpu_dc_dimming_equal(dpu_crtc->applied_dc_pcc,
 						     pcc_dc);
 	bool gc_dc_changed = !msm_dpu_dc_dimming_equal(dpu_crtc->applied_dc_gc,
@@ -1279,10 +1293,7 @@ static void _dpu_crtc_setup_cp_blocks(struct drm_crtc *crtc,
 static void dpu_crtc_sync_fingerprint_active(struct dpu_kms *kms,
 					     const struct dpu_crtc_state *cstate)
 {
-	bool dim = cstate->fingerprint_request == DPU_FINGERPRINT_DIM_NORMAL ||
-		   cstate->fingerprint_request == DPU_FINGERPRINT_DIM_DOZE;
-
-	WRITE_ONCE(kms->fingerprint_dim_active, dim);
+	WRITE_ONCE(kms->fingerprint_dim_active, dpu_crtc_fingerprint_dimmed(cstate));
 	WRITE_ONCE(kms->fingerprint_doze_active,
 		   cstate->fingerprint_request == DPU_FINGERPRINT_DIM_DOZE);
 	WRITE_ONCE(kms->fingerprint_press_active,
