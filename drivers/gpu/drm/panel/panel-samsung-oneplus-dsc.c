@@ -3193,10 +3193,19 @@ static int samsung_oneplus_seamless_switch(void *data,
 	return 0;
 }
 
+static bool samsung_oneplus_sleeps_lit(struct samsung_oneplus_dsc *ctx)
+{
+	return READ_ONCE(ctx->prepared) &&
+	       samsung_oneplus_panel_sleeps_lit(READ_ONCE(ctx->power_state));
+}
+
 static void samsung_oneplus_lp_mode_changed(void *data,
 					    enum msm_dpu_panel_power_state state)
 {
 	struct samsung_oneplus_dsc *ctx = data;
+
+	if (state == MSM_DPU_PANEL_OFF && samsung_oneplus_sleeps_lit(ctx))
+		return;
 
 	samsung_oneplus_publish_power_state(ctx, state);
 }
@@ -4070,6 +4079,9 @@ static int samsung_oneplus_dsc_prepare(struct drm_panel *panel)
 	enum msm_dpu_panel_power_state pwr;
 	int ret;
 
+	if (samsung_oneplus_sleeps_lit(ctx))
+		return 0;
+
 	scoped_guard(mutex, &ctx->io_lock) {
 		ret = samsung_oneplus_dsc_prepare_locked(ctx);
 		if (ret) {
@@ -4092,6 +4104,9 @@ static int samsung_oneplus_dsc_unprepare(struct drm_panel *panel)
 	struct samsung_oneplus_dsc *ctx = to_samsung_oneplus_dsc(panel);
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
+
+	if (samsung_oneplus_sleeps_lit(ctx))
+		return 0;
 
 	scoped_guard(mutex, &ctx->io_lock) {
 		if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_GAMMA)) {
@@ -4253,6 +4268,9 @@ static int samsung_oneplus_dsc_bl_update_status(struct backlight_device *bl)
 	u16 prev_brightness;
 	bool sf_active = false;
 	int ret;
+
+	if (samsung_oneplus_sleeps_lit(ctx))
+		return 0;
 
 	if (IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_DC_DIMMING) &&
 	    READ_ONCE(ctx->dc_mode))

@@ -4,6 +4,14 @@
 
 #include <drm/msm_dpu.h>
 #include <linux/notifier.h>
+#include <linux/suspend.h>
+
+/* The panel shows the always-on display from its own memory while the system sleeps. */
+static inline bool samsung_oneplus_panel_sleeps_lit(enum msm_dpu_panel_power_state state)
+{
+	return pm_suspend_in_progress() &&
+	       (state == MSM_DPU_PANEL_DOZE_LP1 || state == MSM_DPU_PANEL_DOZE_LP2);
+}
 
 #if IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_ONEPLUS_DSC)
 int samsung_oneplus_register_fod(struct drm_connector *connector,

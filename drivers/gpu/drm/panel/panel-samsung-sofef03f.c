@@ -455,6 +455,9 @@ static int sofef03f_prepare(struct drm_panel *panel)
 	struct sofef03f *ctx = container_of(panel, struct sofef03f, panel);
 	int ret;
 
+	if (samsung_oneplus_panel_sleeps_lit(ctx->power))
+		return 0;
+
 	ret = regulator_enable(ctx->vddio);
 	if (ret)
 		return ret;
@@ -494,6 +497,9 @@ static int sofef03f_unprepare(struct drm_panel *panel)
 {
 	struct sofef03f *ctx = container_of(panel, struct sofef03f, panel);
 	struct mipi_dsi_device *dsi = ctx->dsi;
+
+	if (samsung_oneplus_panel_sleeps_lit(ctx->power))
+		return 0;
 
 	scoped_guard(mutex, &ctx->io_lock) {
 		ctx->power = MSM_DPU_PANEL_OFF;
