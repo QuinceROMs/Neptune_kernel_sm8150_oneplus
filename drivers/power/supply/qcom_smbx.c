@@ -988,8 +988,9 @@ static int smb_get_prop_usb_online(struct smb_chip *chip, int *val)
 		return rc;
 	}
 
-	*val = (stat & P_PATH_USE_USBIN_BIT) &&
-	       (stat & P_PATH_VALID_INPUT_POWER_SOURCE_STS_BIT);
+	/* A full battery makes the charger briefly stop using a valid input. */
+	*val = (stat & P_PATH_VALID_INPUT_POWER_SOURCE_STS_BIT) &&
+	       !(stat & P_PATH_USBIN_SUSPEND_STS_BIT);
 	return 0;
 }
 
