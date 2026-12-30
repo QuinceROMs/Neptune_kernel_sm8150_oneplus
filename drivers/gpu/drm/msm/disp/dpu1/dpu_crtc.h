@@ -216,6 +216,8 @@ struct dpu_crtc {
  * @base: Base drm crtc state structure
  * @legacy_perf: SDE clock in Hz and bandwidth requests in bytes per second
  * @legacy_color: References to the active OnePlus SDE color blobs
+ * @dim: Dim layers of the SDE composer, ordered by zpos
+ * @dim_stage: Blend stage of every dim layer
  * @legacy_split_bw: the composer supplied separate LLCC or DRAM votes
  * @lm_bounds     : LM boundaries based on current mode full resolution, no ROI.
  *                  Origin top left of CRTC.
@@ -239,11 +241,26 @@ enum dpu_fingerprint_dim_request {
 	DPU_FINGERPRINT_AUTH_DONE,
 };
 
+#define DPU_SDE_MAX_DIM_LAYERS	7
+#define DPU_SDE_DIM_EXCLUSIVE	BIT(1)
+
+struct dpu_sde_dim_layers {
+	u32 count;
+	struct {
+		u32 flags;
+		u32 zpos;
+		u32 color[4];
+		struct drm_clip_rect rect;
+	} layer[DPU_SDE_MAX_DIM_LAYERS];
+};
+
 struct dpu_crtc_state {
 	struct drm_crtc_state base;
 
 	u64 legacy_perf[DPU_SDE_PERF_COUNT];
 	struct drm_property_blob *legacy_color[DPU_SDE_COLOR_COUNT];
+	struct dpu_sde_dim_layers dim;
+	enum dpu_stage dim_stage[DPU_SDE_MAX_DIM_LAYERS];
 	struct drm_rect lm_bounds[CRTC_DUAL_MIXERS];
 
 	unsigned long input_fence_deadline;

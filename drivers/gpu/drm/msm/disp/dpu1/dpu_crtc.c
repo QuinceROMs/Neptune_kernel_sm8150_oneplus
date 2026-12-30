@@ -448,9 +448,20 @@ static void _dpu_crtc_blend_setup_pipe(struct drm_crtc *crtc,
 		mixer[lm_idx].lm_ctl->ops.update_pending_flush_sspp(mixer[lm_idx].lm_ctl, sspp_idx);
 }
 
+/* Every dim layer takes a stage of its own and moves the planes above it up. */
+static enum dpu_stage dpu_crtc_stage_above_dim(const struct dpu_crtc_state *cstate,
+					       enum dpu_stage stage)
+{
+	for (u32 i = 0; i < cstate->dim.count; i++)
+		if (stage >= cstate->dim_stage[i])
+			stage++;
+
+	return stage;
+}
+
 static void _dpu_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 	struct dpu_crtc *dpu_crtc, struct dpu_crtc_mixer *mixer,
-	struct dpu_hw_stage_cfg *stage_cfg, enum dpu_stage dim_stage, bool optical)
+	struct dpu_hw_stage_cfg *stage_cfg, enum dpu_stage fingerprint_stage)
 {
 	struct drm_plane *plane;
 	struct drm_framebuffer *fb;
@@ -479,17 +490,16 @@ static void _dpu_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 
 		pstate = to_dpu_plane_state(state);
 		fb = state->fb;
-		plane_stage = pstate->stage;
+		plane_stage = dpu_crtc_stage_above_dim(cstate, pstate->stage);
 		plane_alpha = state->alpha;
 		/* HWC can keep both halves of the old spot until its next frame. */
 		if (cstate->fingerprint_request == DPU_FINGERPRINT_AUTH_DONE &&
 		    pstate->custom_role == DPU_PLANE_CUSTOM_FINGERPRINT_PRESSED)
 			plane_alpha = 0;
-		if (dim_stage != DPU_STAGE_BASE) {
-			if (plane_stage >= dim_stage)
+		if (fingerprint_stage != DPU_STAGE_BASE) {
+			if (plane_stage >= fingerprint_stage)
 				plane_stage++;
-			if (optical &&
-			    dpu_plane_effective_custom_role(pstate) ==
+			if (dpu_plane_effective_custom_role(pstate) ==
 			    DPU_PLANE_CUSTOM_FINGERPRINT_ICON)
 				plane_alpha = 0;
 		}
@@ -542,15 +552,49 @@ static void _dpu_crtc_blend_setup_mixer(struct drm_crtc *crtc,
 	_dpu_crtc_program_lm_output_roi(crtc);
 }
 
+static void dpu_crtc_setup_dim_layers(struct dpu_crtc_state *cstate, unsigned int idx,
+				      enum dpu_stage fingerprint_stage)
+{
+	struct dpu_crtc_mixer *mixer = &cstate->mixers[idx];
+	const struct drm_rect *bounds = &cstate->lm_bounds[idx];
+	const struct drm_rect full = DRM_RECT_INIT(0, 0, drm_rect_width(bounds),
+						   drm_rect_height(bounds));
+	struct dpu_hw_mixer *lm = mixer->hw_lm;
+
+	for (u32 i = 0; i < cstate->dim.count; i++) {
+		const struct drm_clip_rect *clip = &cstate->dim.layer[i].rect;
+		bool exclusive = cstate->dim.layer[i].flags & DPU_SDE_DIM_EXCLUSIVE;
+		struct drm_rect rect = { clip->x1, clip->y1, clip->x2, clip->y2 };
+
+		if (drm_rect_intersect(&rect, bounds)) {
+			drm_rect_translate(&rect, -bounds->x1, -bounds->y1);
+		} else if (exclusive) {
+			rect = full;
+			exclusive = false;
+		} else {
+			continue;
+		}
+
+		lm->ops.setup_dim_layer(lm, cstate->dim_stage[i], &rect,
+					cstate->dim.layer[i].color, exclusive);
+		mixer->mixer_op_mode |= BIT(cstate->dim_stage[i]);
+	}
+
+	if (fingerprint_stage != DPU_STAGE_BASE) {
+		const u32 black[4] = { 0, 0, 0, cstate->fingerprint_dim_alpha };
+
+		lm->ops.setup_dim_layer(lm, fingerprint_stage, &full, black, false);
+		mixer->mixer_op_mode |= BIT(fingerprint_stage);
+	}
+}
+
 /**
  * _dpu_crtc_blend_setup - configure crtc mixers
  * @crtc: Pointer to drm crtc structure
- * @dim_stage: Validated stage for the dim layer
- * @dim_alpha: Constant alpha of the dim layer
- * @optical: Hide the fingerprint icon in the optical composition
+ * @fingerprint_stage: Stage of the dim layer of the fingerprint reader, or
+ *                     DPU_STAGE_BASE to leave it out and show the icon
  */
-static void _dpu_crtc_blend_setup(struct drm_crtc *crtc, enum dpu_stage dim_stage,
-				  u8 dim_alpha, bool optical)
+static void _dpu_crtc_blend_setup(struct drm_crtc *crtc, enum dpu_stage fingerprint_stage)
 {
 	struct dpu_crtc *dpu_crtc = to_dpu_crtc(crtc);
 	struct dpu_crtc_state *cstate = to_dpu_crtc_state(crtc->state);
@@ -575,29 +619,21 @@ static void _dpu_crtc_blend_setup(struct drm_crtc *crtc, enum dpu_stage dim_stag
 
 		if (mixer[i].hw_lm->ops.clear_all_blendstages)
 			mixer[i].hw_lm->ops.clear_all_blendstages(mixer[i].hw_lm);
-		if (mixer[i].hw_lm->ops.clear_dim_layer)
-			mixer[i].hw_lm->ops.clear_dim_layer(mixer[i].hw_lm);
+		if (mixer[i].hw_lm->ops.clear_dim_layers)
+			mixer[i].hw_lm->ops.clear_dim_layers(mixer[i].hw_lm);
 	}
 
 	/* initialize stage cfg */
 	memset(&stage_cfg, 0, sizeof(stage_cfg));
 	memset(active_lms, 0, sizeof(active_lms));
 
-	_dpu_crtc_blend_setup_mixer(crtc, dpu_crtc, mixer, stage_cfg, dim_stage, optical);
+	_dpu_crtc_blend_setup_mixer(crtc, dpu_crtc, mixer, stage_cfg, fingerprint_stage);
 
 	for (i = 0; i < cstate->num_mixers; i++) {
 		ctl = mixer[i].lm_ctl;
 		lm = mixer[i].hw_lm;
 
-		if (dim_stage != DPU_STAGE_BASE) {
-			const struct drm_rect *bounds = &cstate->lm_bounds[i];
-
-			lm->ops.setup_dim_layer(lm, dim_stage, drm_rect_width(bounds),
-						drm_rect_height(bounds),
-						dim_alpha);
-			mixer[i].mixer_op_mode |= BIT(dim_stage);
-		}
-
+		dpu_crtc_setup_dim_layers(cstate, i, fingerprint_stage);
 		lm->ops.setup_alpha_out(lm, mixer[i].mixer_op_mode);
 
 		/* stage config flush mask */
@@ -1340,11 +1376,7 @@ static void dpu_crtc_atomic_begin(struct drm_crtc *crtc,
 			dpu_crtc_sync_fingerprint_active(kms, cstate);
 	}
 
-	if (cstate->fingerprint_dim_stage != DPU_STAGE_BASE)
-		_dpu_crtc_blend_setup(crtc, cstate->fingerprint_dim_stage,
-				      cstate->fingerprint_dim_alpha, true);
-	else
-		_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE, 0, false);
+	_dpu_crtc_blend_setup(crtc, cstate->fingerprint_dim_stage);
 
 	_dpu_crtc_setup_cp_blocks(crtc, drm_atomic_get_old_crtc_state(state, crtc));
 
@@ -1612,7 +1644,7 @@ static bool dpu_crtc_kickoff_fingerprint(struct drm_crtc *crtc,
 		WRITE_ONCE(cstate->fingerprint_result, ret);
 		/* A dark panel refuses HBM, but the image may still be visible. */
 		if (ret != -EPIPE)
-			_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE, 0, false);
+			_dpu_crtc_blend_setup(crtc, DPU_STAGE_BASE);
 		return false;
 	}
 
@@ -2274,6 +2306,35 @@ int dpu_crtc_check_mode_changed(struct drm_crtc_state *old_crtc_state,
 	return 0;
 }
 
+static int dpu_crtc_check_dim_layers(struct dpu_crtc_state *cstate)
+{
+	struct drm_crtc_state *state = &cstate->base;
+	u32 max_stage = _dpu_crtc_get_kms(state->crtc)->catalog->caps->max_mixer_blendstages;
+	const struct drm_plane_state *pstate;
+	enum dpu_stage top = DPU_STAGE_BASE;
+	struct drm_plane *plane;
+
+	for (u32 i = 0; i < cstate->dim.count; i++) {
+		u32 zpos = cstate->dim.layer[i].zpos;
+		enum dpu_stage stage = DPU_STAGE_0 + i;
+
+		if (i && zpos <= cstate->dim.layer[i - 1].zpos)
+			return -EINVAL;
+
+		drm_atomic_crtc_state_for_each_plane_state(plane, pstate, state)
+			stage += pstate->zpos < zpos;
+		if (stage >= max_stage)
+			return -EINVAL;
+		cstate->dim_stage[i] = stage;
+	}
+
+	drm_atomic_crtc_state_for_each_plane_state(plane, pstate, state)
+		if (pstate->visible)
+			top = max(top, to_dpu_plane_state(pstate)->stage);
+
+	return dpu_crtc_stage_above_dim(cstate, top) < max_stage ? 0 : -EINVAL;
+}
+
 static int dpu_crtc_check_fingerprint_dim(struct dpu_crtc_state *cstate)
 {
 	struct drm_crtc_state *state = &cstate->base;
@@ -2384,10 +2445,11 @@ static int dpu_crtc_check_fingerprint_dim(struct dpu_crtc_state *cstate)
 		return 0;
 	if (pressed != DPU_STAGE_BASE && icon_top >= pressed)
 		return -EINVAL;
-	if (last + 1 >= _dpu_crtc_get_kms(state->crtc)->catalog->caps->max_mixer_blendstages)
+	if (dpu_crtc_stage_above_dim(cstate, last) + 1 >= kms->catalog->caps->max_mixer_blendstages)
 		return -EINVAL;
 
-	cstate->fingerprint_dim_stage = icon ?: pressed ?: last + 1;
+	cstate->fingerprint_dim_stage =
+		dpu_crtc_stage_above_dim(cstate, icon ?: pressed ?: last + 1);
 	return 0;
 
 reset:
@@ -2678,6 +2740,10 @@ static int dpu_crtc_atomic_check(struct drm_crtc *crtc,
 		if (rc)
 			return rc;
 	}
+
+	rc = dpu_crtc_check_dim_layers(cstate);
+	if (rc)
+		return rc;
 
 	rc = dpu_crtc_check_fingerprint_dim(cstate);
 	if (rc)
@@ -3139,6 +3205,20 @@ static int dpu_crtc_set_vlut(struct drm_crtc *crtc, struct drm_crtc_state *state
 	return 0;
 }
 
+/* Another userspace pointer, to a buffer that the composer reuses. */
+static int dpu_crtc_set_dim_layers(struct drm_crtc_state *state, u64 val)
+{
+	struct dpu_sde_dim_layers dim = {};
+
+	if (val && copy_from_user(&dim, u64_to_user_ptr(val), sizeof(dim)))
+		return -EFAULT;
+	if (dim.count > ARRAY_SIZE(dim.layer))
+		return -EINVAL;
+
+	to_dpu_crtc_state(state)->dim = dim;
+	return 0;
+}
+
 static int dpu_crtc_atomic_set_property(struct drm_crtc *crtc, struct drm_crtc_state *state,
 					struct drm_property *property, u64 val)
 {
@@ -3159,6 +3239,9 @@ static int dpu_crtc_atomic_set_property(struct drm_crtc *crtc, struct drm_crtc_s
 		state->color_mgmt_changed |= replaced;
 		return ret;
 	}
+
+	if (property == _dpu_crtc_get_kms(crtc)->legacy_dim_layer)
+		return dpu_crtc_set_dim_layers(state, val);
 
 	idx = dpu_crtc_perf_index(crtc, property);
 	if (idx < 0)
@@ -3181,6 +3264,11 @@ static int dpu_crtc_atomic_get_property(struct drm_crtc *crtc, const struct drm_
 
 		/* Pointer properties are write-only. */
 		*val = blob && idx != DPU_SDE_VLUT ? blob->base.id : 0;
+		return 0;
+	}
+
+	if (property == _dpu_crtc_get_kms(crtc)->legacy_dim_layer) {
+		*val = 0;
 		return 0;
 	}
 
@@ -3465,6 +3553,7 @@ struct drm_crtc *dpu_crtc_init(struct drm_device *dev, struct drm_plane *plane,
 
 		for (i = 0; i < DPU_SDE_PERF_COUNT; i++)
 			drm_object_attach_property(&crtc->base, dpu_kms->legacy_perf[i], 0);
+		drm_object_attach_property(&crtc->base, dpu_kms->legacy_dim_layer, 0);
 
 		if (dpu_kms->catalog == &dpu_sm8150_cfg) {
 			ret = dpu_crtc_attach_sde_colors(crtc);

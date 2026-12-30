@@ -834,6 +834,7 @@ static struct drm_property_blob *dpu_kms_legacy_crtc_caps(struct dpu_kms *kms,
 	char *info __free(kfree) = NULL;
 
 	info = kasprintf(GFP_KERNEL,
+			"dim_layer_v1_max_layers=%u\n"
 			"hw_version=%u\n"
 			"max_linewidth=%u\n"
 			"max_blendstages=%u\n"
@@ -869,6 +870,7 @@ static struct drm_property_blob *dpu_kms_legacy_crtc_caps(struct dpu_kms *kms,
 			"sec_ui_blendstage=10\n"
 			"ubwc_bw_calc_ver=1\n"
 			"use_baselayer_for_stage=0\n",
+			DPU_SDE_MAX_DIM_LAYERS - 1, /* one stage for the fingerprint reader */
 			hw_version, caps->max_mixer_width,
 			caps->max_mixer_blendstages - DPU_STAGE_0,
 			caps->has_src_split,
@@ -959,6 +961,11 @@ static int _dpu_kms_drm_obj_init(struct dpu_kms *dpu_kms, u32 hw_version)
 			if (!dpu_kms->legacy_perf[i])
 				return -ENOMEM;
 		}
+
+		dpu_kms->legacy_dim_layer =
+			drm_property_create_range(dev, 0, "dim_layer_v1", 0, U64_MAX);
+		if (!dpu_kms->legacy_dim_layer)
+			return -ENOMEM;
 
 		crtc_caps = dpu_kms_legacy_crtc_caps(dpu_kms, hw_version);
 		if (IS_ERR(crtc_caps))
