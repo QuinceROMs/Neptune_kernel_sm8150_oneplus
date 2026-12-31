@@ -239,12 +239,6 @@ void susfs_set_hide_sus_mnts_for_non_su_procs(void __user **user_info);
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 void susfs_add_sus_kstat(void __user **user_info);
 void susfs_update_sus_kstat(void __user **user_info);
-bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
-void susfs_generic_fillattr_spoofer(struct inode *inode, struct kstat *stat, u32 result_mask);
-void susfs_show_map_vma_spoofer(struct inode *inode, dev_t *out_dev, unsigned long *out_ino);
-int susfs_sus_kstat_spoof_vfs_statfs(struct inode *inode, struct kstatfs *buf, bool *is_fuse);
-void susfs_sus_kstat_spoof_inotify_fdinfo(unsigned long *out_target_ino, dev_t *out_target_dev);
-void susfs_sus_kstat_spoof_proc_fd_seq_show(int *out_target_mnt_id, unsigned long *out_target_ino, dev_t target_dev);
 #endif
 /* try_umount */
 #ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
@@ -255,7 +249,6 @@ void susfs_try_umount(uid_t uid);
 /* spoof_uname */
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 void susfs_set_uname(void __user **user_info);
-void susfs_spoof_uname(struct new_utsname* tmp);
 #endif
 
 /* enable_log */
@@ -266,7 +259,6 @@ void susfs_enable_log(void __user **user_info);
 /* spoof_cmdline_or_bootconfig */
 #ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
 void susfs_set_cmdline_or_bootconfig(void __user **user_info);
-int susfs_spoof_cmdline_or_bootconfig(struct seq_file *m);
 #endif
 
 /* open_redirect */
@@ -282,7 +274,6 @@ void susfs_add_sus_map(void __user **user_info);
 /* sus_memfd */
 #ifdef CONFIG_KSU_SUSFS_SUS_MEMFD
 int susfs_add_sus_memfd(void __user **user_info);
-int susfs_sus_memfd(char *memfd_name);
 #endif
 
 /* getpriority uid filter */
