@@ -17,6 +17,7 @@
 #include <linux/of_irq.h>
 #include <linux/oneplus/guacamole.h>
 #include <linux/platform_device.h>
+#include <linux/pm.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slimbus.h>
@@ -415,6 +416,33 @@ static void wcd934x_slim_remove(struct slim_device *sdev)
 	wcd934x_teardown_children(sdev);
 }
 
+/*
+ * The interrupt wakes the system, but its handler needs the SLIMbus
+ * controller, which resumes only after interrupts are delivered again.
+ */
+static int wcd934x_slim_suspend(struct device *dev)
+{
+	struct wcd934x_ddata *ddata = dev_get_drvdata(dev);
+
+	if (ddata->initialized)
+		disable_irq(ddata->irq);
+
+	return 0;
+}
+
+static int wcd934x_slim_resume(struct device *dev)
+{
+	struct wcd934x_ddata *ddata = dev_get_drvdata(dev);
+
+	if (ddata->initialized)
+		enable_irq(ddata->irq);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(wcd934x_slim_pm_ops, wcd934x_slim_suspend,
+				wcd934x_slim_resume);
+
 static const struct slim_device_id wcd934x_slim_id[] = {
 	{ SLIM_MANF_ID_QCOM, SLIM_PROD_CODE_WCD9340,
 	  SLIM_DEV_IDX_WCD9340, SLIM_DEV_INSTANCE_ID_WCD9340 },
@@ -425,6 +453,7 @@ MODULE_DEVICE_TABLE(slim, wcd934x_slim_id);
 static struct slim_driver wcd934x_slim_driver = {
 	.driver = {
 		.name = "wcd934x-slim",
+		.pm = pm_sleep_ptr(&wcd934x_slim_pm_ops),
 	},
 	.probe = wcd934x_slim_probe,
 	.remove = wcd934x_slim_remove,
