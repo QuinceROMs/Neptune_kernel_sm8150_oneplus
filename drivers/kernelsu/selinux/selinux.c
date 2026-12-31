@@ -27,7 +27,7 @@ u32 ksu_file_sid __read_mostly = 0;
 
 static int transive_to_domain(const char *domain, struct cred *cred, bool clear_exec_sid)
 {
-    struct task_security_struct *tsec;
+    taskcred_sec_t *tsec;
     u32 sid;
     int error;
 

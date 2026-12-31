@@ -213,6 +213,9 @@ ifneq ($(HAVE_KSU_HOOK),0)
 $(error -- KernelSU-Next: No hooks were defined, please integrate manual hooks in your kernel!)
 endif
 
+# The backports below rewrite the kernel source tree. 6.x and later already
+# provide all of them, partly under names the checks do not recognize.
+ifneq ($(filter 3 4 5,$(VERSION)),)
 # some backports
 ifneq ($(shell grep -Eq "^static int can_umount" $(srctree)/fs/namespace.c; echo $$?),0)
 $(info -- KSU_NEXT: adding function 'static int can_umount(const struct path *path, int flags);' to $(srctree)/fs/namespace.c)
@@ -314,6 +317,7 @@ ifneq ($(shell grep -q "task_security_struct\s\+\*selinux_cred" $(srctree)/secur
 $(info -- KSU_NEXT: patching selinux/include/objsec.h for selinux_cred)
 $(shell sed -i '/#endif \/\* _SELINUX_OBJSEC_H_ \*\//i\static inline struct task_security_struct *selinux_cred(const struct cred *cred)\n{\n\treturn cred->security;\n}\n' $(srctree)/security/selinux/include/objsec.h)
 endif
+endif # VERSION < 6
 
 # see security_delete_hooks
 ifeq ($(shell grep -A5 "^struct security_hook_list" $(srctree)/include/linux/lsm_hooks.h 2>/dev/null | grep -q "struct hlist_node" 2>/dev/null; echo $$?),0)

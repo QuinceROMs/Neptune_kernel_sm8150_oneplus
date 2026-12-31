@@ -199,7 +199,7 @@ static_assert(1 == 0, "Unsupported architecture!");
     ({                                                                                                                 \
         extern long KSU_SYS_PREFIX(name)(const struct pt_regs *);                                                      \
         struct pt_regs __ksu_regs = { 0 };                                                                             \
-        PT_REGS_PARM1(&__ksu_regs) = (unsigned long)(a);                                                               \
+        PT_REGS_SYSCALL_PARM1(&__ksu_regs) = (unsigned long)(a);                                                       \
         PT_REGS_PARM2(&__ksu_regs) = (unsigned long)(b);                                                               \
         PT_REGS_PARM3(&__ksu_regs) = (unsigned long)(c);                                                               \
         PT_REGS_SYSCALL_PARM4(&__ksu_regs) = (unsigned long)(d);                                                       \
@@ -211,7 +211,7 @@ static_assert(1 == 0, "Unsupported architecture!");
 // https://elixir.bootlin.com/musl/v1.2.6/source/src/internal/syscall.h#L45
 #define ksyscall_0(name) __ksyscall(name, 0, 0, 0, 0, 0, 0)
 #define ksyscall_1(name, a) __ksyscall(name, a, 0, 0, 0, 0, 0)
-#define ksyscall_2(name, a, b) __ksyscall(name, a, b, 0, 0, 0)
+#define ksyscall_2(name, a, b) __ksyscall(name, a, b, 0, 0, 0, 0)
 #define ksyscall_3(name, a, b, c) __ksyscall(name, a, b, c, 0, 0, 0)
 #define ksyscall_4(name, a, b, c, d) __ksyscall(name, a, b, c, d, 0, 0)
 #define ksyscall_5(name, a, b, c, d, e) __ksyscall(name, a, b, c, d, e, 0)

@@ -579,7 +579,7 @@ static int sys_execve_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
 	struct pt_regs *real_regs = PT_REAL_REGS(regs);
 	return ksu_execve_syscall_common(real_regs,
-					 (const char __user **)&PT_REGS_PARM1(real_regs),
+					 (const char __user **)&PT_REGS_SYSCALL_PARM1(real_regs),
 					 (const char __user *const __user *)PT_REGS_PARM2(real_regs));
 }
 
@@ -587,7 +587,7 @@ static int sys_execveat_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
 	struct pt_regs *real_regs = PT_REAL_REGS(regs);
 	// New bionic maps execve to execveat(AT_FDCWD, path, argv, envp, 0)
-	if ((int)PT_REGS_PARM1(real_regs) != AT_FDCWD ||
+	if ((int)PT_REGS_SYSCALL_PARM1(real_regs) != AT_FDCWD ||
 	    (int)PT_REGS_SYSCALL_PARM4(real_regs) != 0)
 		return 0;
 	return ksu_execve_syscall_common(real_regs,
@@ -598,7 +598,7 @@ static int sys_execveat_handler_pre(struct kprobe *p, struct pt_regs *regs)
 static int sys_read_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
 	struct pt_regs *real_regs = PT_REAL_REGS(regs);
-	unsigned int fd = PT_REGS_PARM1(real_regs);
+	unsigned int fd = PT_REGS_SYSCALL_PARM1(real_regs);
 
 	ksu_handle_sys_read(fd);
 	return 0;
@@ -608,7 +608,7 @@ static int sys_fstat_handler_pre(struct kretprobe_instance *p,
 					struct pt_regs *regs)
 {
 	struct pt_regs *real_regs = PT_REAL_REGS(regs);
-	unsigned int fd = PT_REGS_PARM1(real_regs);
+	unsigned int fd = PT_REGS_SYSCALL_PARM1(real_regs);
 	void *statbuf = (void *)PT_REGS_PARM2(real_regs);
 	*(void **)&p->data = NULL;
 

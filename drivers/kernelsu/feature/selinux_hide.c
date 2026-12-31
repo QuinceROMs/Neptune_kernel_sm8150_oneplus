@@ -464,7 +464,7 @@ static struct file_operations *g_status_fops;
 
 static struct page *ksu_get_real_status_page(void)
 {
-#if KSU_HAS_SELINUX_STATE
+#if KSU_HAS_SELINUX_STATE && LINUX_VERSION_CODE < KERNEL_VERSION(6, 4, 0)
     return selinux_kernel_status_page(&selinux_state);
 #else
     return selinux_kernel_status_page();

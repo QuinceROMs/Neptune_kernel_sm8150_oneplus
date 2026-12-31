@@ -143,7 +143,7 @@ static void ksu_sth_init_exec_tracker(const char __user *filename_user)
 static long ksu_sth_execve(const struct pt_regs *regs)
 {
 	const char __user **filename_user =
-		(const char __user **)&PT_REGS_PARM1(regs);
+		(const char __user **)&PT_REGS_SYSCALL_PARM1(regs);
 	long adb_ret = 0;
 
 	if (current->pid != 1 && is_init(current_cred())) {
@@ -167,7 +167,7 @@ static long ksu_sth_execveat(const struct pt_regs *regs)
 	long adb_ret = 0;
 
 	// New bionic maps execve to execveat(AT_FDCWD, path, argv, envp, 0)
-	if ((int)PT_REGS_PARM1(regs) == AT_FDCWD &&
+	if ((int)PT_REGS_SYSCALL_PARM1(regs) == AT_FDCWD &&
 	    (int)PT_REGS_SYSCALL_PARM4(regs) == 0) {
 		if (current->pid != 1 && is_init(current_cred())) {
 			ksu_sth_init_exec_tracker(*filename_user);
@@ -188,7 +188,7 @@ static long ksu_sth_execveat(const struct pt_regs *regs)
 #ifdef __NR_faccessat
 static long ksu_sth_faccessat(const struct pt_regs *regs)
 {
-	int *dfd = (int *)&PT_REGS_PARM1(regs);
+	int *dfd = (int *)&PT_REGS_SYSCALL_PARM1(regs);
 	const char __user **filename_user =
 		(const char __user **)&PT_REGS_PARM2(regs);
 	int *mode = (int *)&PT_REGS_PARM3(regs);
@@ -202,7 +202,7 @@ static long ksu_sth_faccessat(const struct pt_regs *regs)
 #ifdef __NR_newfstatat
 static long ksu_sth_newfstatat(const struct pt_regs *regs)
 {
-	int *dfd = (int *)&PT_REGS_PARM1(regs);
+	int *dfd = (int *)&PT_REGS_SYSCALL_PARM1(regs);
 	const char __user **filename_user =
 		(const char __user **)&PT_REGS_PARM2(regs);
 	int *flags = (int *)&PT_REGS_SYSCALL_PARM4(regs);

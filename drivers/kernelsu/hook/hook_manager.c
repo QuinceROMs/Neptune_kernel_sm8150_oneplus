@@ -314,7 +314,7 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 #else
 			if (id == __NR_newfstatat) {
 #endif
-				int *dfd = (int *)&PT_REGS_PARM1(regs);
+				int *dfd = (int *)&PT_REGS_SYSCALL_PARM1(regs);
 				const char __user **filename_user =
 					(const char __user **)&PT_REGS_PARM2(regs);
 				int *flags = (int *)&PT_REGS_SYSCALL_PARM4(regs);
@@ -324,7 +324,7 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 
 			// Handle faccessat
 			if (id == __NR_faccessat) {
-				int *dfd = (int *)&PT_REGS_PARM1(regs);
+				int *dfd = (int *)&PT_REGS_SYSCALL_PARM1(regs);
 				const char __user **filename_user =
 					(const char __user **)&PT_REGS_PARM2(regs);
 				int *mode = (int *)&PT_REGS_PARM3(regs);
@@ -349,7 +349,7 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 				const char __user **filename_user =
 					is_execveat ?
 						(const char __user **)&PT_REGS_PARM2(regs) :
-						(const char __user **)&PT_REGS_PARM1(regs);
+						(const char __user **)&PT_REGS_SYSCALL_PARM1(regs);
 				long adb_ret;
 				if (current->pid != 1 && is_init(current_cred())) {
 					ksu_handle_init_mark_tracker(filename_user);
@@ -370,7 +370,7 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 
 		// Handle setresuid
 		if (id == __NR_setresuid) {
-			uid_t ruid = (uid_t)PT_REGS_PARM1(regs);
+			uid_t ruid = (uid_t)PT_REGS_SYSCALL_PARM1(regs);
 			uid_t euid = (uid_t)PT_REGS_PARM2(regs);
 			uid_t suid = (uid_t)PT_REGS_PARM3(regs);
 			ksu_handle_setresuid(ruid, euid, suid);

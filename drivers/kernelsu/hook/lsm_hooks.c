@@ -43,6 +43,13 @@ static int ksu_key_permission(key_ref_t key_ref, const struct cred *cred,
 }
 #endif
 
+/*
+ * security_setprocattr() only runs the first registered hook. From 6.12 the
+ * hooks are static calls whose slots cannot be reordered, and selinux_hide
+ * covers every writer of /proc/<pid>/attr/current with its file_operations
+ * hook, so the setprocattr takeover is only built for older kernels.
+ */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
 extern int ksu_hide_setprocattr(const char *name, void *value, size_t size);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
 static int (*selinux_setprocattr_fn)(const char *name, void *value, size_t size) __read_mostly = NULL;
@@ -53,7 +60,6 @@ static __nocfi int ksu_setprocattr_wrapper(const char *name, void *value, size_t
 		return selinux_setprocattr_fn(name, value, size);
 	return 0;
 }
-#define ksu_security_add_hooks security_add_hooks
 #else
 static int (*selinux_setprocattr_fn)(struct task_struct *p, char *name, void *value, size_t size) __read_mostly = NULL;
 static __nocfi int ksu_setprocattr_wrapper(struct task_struct *p, char *name, void *value, size_t size)
@@ -64,7 +70,6 @@ static __nocfi int ksu_setprocattr_wrapper(struct task_struct *p, char *name, vo
 
 	return 0;
 }
-#define ksu_security_add_hooks(a, b, c) security_add_hooks(a, b)
 #endif
 
 /**
@@ -79,17 +84,16 @@ static __nocfi int ksu_setprocattr_wrapper(struct task_struct *p, char *name, vo
 static struct security_hook_list ksu_hooks_setprocattr[] __ro_after_init = {
 	LSM_HOOK_INIT(setprocattr, ksu_setprocattr_wrapper),
 };
+#endif /* < 6.12 */
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
-static int ksu_inode_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct dentry *old_dentry,
-			    struct inode *new_dir, struct dentry *new_dentry)
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
-static int ksu_inode_rename(struct user_namespace *mnt_userns, struct inode *old_dir, struct dentry *old_dentry,
-			    struct inode *new_dir, struct dentry *new_dentry)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
+#define ksu_security_add_hooks security_add_hooks
 #else
+#define ksu_security_add_hooks(a, b, c) security_add_hooks(a, b)
+#endif
+
 static int ksu_inode_rename(struct inode *old_dir, struct dentry *old_dentry,
 			    struct inode *new_dir, struct dentry *new_dentry)
-#endif
 {
 	// skip kernel threads
 	if (!current->mm) {
@@ -162,13 +166,7 @@ static int ksu_task_fix_setuid(struct cred *new, const struct cred *old,
 
 //extern int __ksu_handle_devpts(struct inode *inode); // sucompat.c
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
-int ksu_inode_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
-int ksu_inode_permission(struct user_namespace *mnt_userns, struct inode *inode, int mask)
-#else
 int ksu_inode_permission(struct inode *inode, int mask)
-#endif
 {
 	if (unlikely(inode && inode->i_sb && inode->i_sb->s_magic == DEVPTS_SUPER_MAGIC)) {
 		//__ksu_handle_devpts(inode);
@@ -193,6 +191,7 @@ static const struct lsm_id ksu_lsmid = {
 };
 #endif
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(KSU_COMPAT_SECURITY_DELETE_HOOKS_HLIST)
 static void ksu_hlist_del_safe(struct hlist_node *n)
 {
@@ -425,6 +424,7 @@ static void ksu_dethrone_selinux_setprocattr()
 	}
 }
 #endif
+#endif /* < 6.12 */
 
 void __init ksu_lsm_hook_init(void)
 {
@@ -434,9 +434,11 @@ void __init ksu_lsm_hook_init(void)
 	ksu_security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks), "ksu");
 #endif
 	pr_info("LSM hooks initialized.\n");
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
 	ksu_security_add_hooks(ksu_hooks_setprocattr, ARRAY_SIZE(ksu_hooks_setprocattr), SETPROCATTR_HOOK_NAME);
 	ksu_dethrone_selinux_setprocattr();
 	pr_info("setprocattr (SELinux Hide) hooks initialized.\n");
+#endif
 }
 #else
 void __init ksu_lsm_hook_init(void)
